@@ -2,6 +2,7 @@ import 'dotenv/config';
 import app from './app.js';
 import { connectDB, disconnectDB } from './config/db.js';
 import Book from './models/Book.js';
+import logger from './utils/logger.js';
 
 const PORT = Number(process.env.PORT) || 5000;
 const MONGODB_URI = process.env.MONGODB_URI;
@@ -10,28 +11,26 @@ let server;
 
 // Guard against synchronous uncaught exceptions crashing silently.
 process.on('uncaughtException', (error) => {
-  console.error(`[fatal] Uncaught exception: ${error.message}`);
-  console.error(error.stack);
+  logger.error('Fatal uncaught exception', error);
   process.exit(1);
 });
 
 // Log unhandled promise rejections without leaving the server in a broken state.
 process.on('unhandledRejection', (reason) => {
-  const message = reason instanceof Error ? reason.message : String(reason);
-  console.error(`[error] Unhandled promise rejection: ${message}`);
+  logger.error('Unhandled promise rejection', reason);
 });
 
 const shutdown = async (signal) => {
-  console.log(`\n[server] Received ${signal}. Closing server gracefully...`);
+  logger.info(`Received ${signal}. Closing server gracefully...`);
   try {
     if (server) {
       await new Promise((resolve) => server.close(resolve));
     }
     await disconnectDB();
-    console.log('[server] Shutdown complete.');
+    logger.info('Shutdown complete.');
     process.exit(0);
   } catch (error) {
-    console.error(`[server] Error during shutdown: ${error.message}`);
+    logger.error('Error during shutdown', error);
     process.exit(1);
   }
 };
@@ -46,23 +45,24 @@ const startServer = async () => {
     try {
       // Ensure unique indexes (such as isbn) are built before serving requests.
       await Book.init();
-      console.log('[db] Book indexes verified.');
+      logger.info('Book indexes verified.');
     } catch (error) {
-      console.error(`[db] Failed to verify Book indexes: ${error.message}`);
+      logger.error('Failed to verify Book indexes', error);
     }
   }
 
   server = app.listen(PORT, () => {
-    console.log(
-      `[server] Library Management API listening on http://localhost:${PORT} (${process.env.NODE_ENV || 'development'})`
-    );
+    logger.info('Library Management API listening', {
+      url: `http://localhost:${PORT}`,
+      environment: process.env.NODE_ENV || 'development',
+    });
   });
 
   server.on('error', (error) => {
     if (error.code === 'EADDRINUSE') {
-      console.error(`[server] Port ${PORT} is already in use. Update PORT in server/.env or stop the conflicting process.`);
+      logger.error(`Port ${PORT} is already in use. Update PORT in server/.env or stop the conflicting process.`, error);
     } else {
-      console.error(`[server] HTTP server error: ${error.message}`);
+      logger.error('HTTP server error', error);
     }
     process.exit(1);
   });

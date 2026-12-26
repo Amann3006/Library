@@ -1,4 +1,5 @@
 import AppError from '../utils/AppError.js';
+import logger from '../utils/logger.js';
 
 /**
  * Translates well-known Mongoose / Express errors into clean AppError instances
@@ -78,17 +79,25 @@ const normalizeError = (err) => {
  */
 // eslint-disable-next-line no-unused-vars
 const errorHandler = (err, req, res, next) => {
+  // Delegate to Express default handler if headers were already sent.
+  if (res.headersSent) {
+    return next(err);
+  }
+
   const normalized = normalizeError(err);
   const statusCode = normalized.statusCode || 500;
   const isProduction = process.env.NODE_ENV === 'production';
 
-  // Log meaningful error context for backend debugging.
-  const timestamp = new Date().toISOString();
-  console.error(
-    `[error] ${timestamp} | ${req.method} ${req.originalUrl} | ${statusCode} | ${err.name || 'Error'}: ${err.message}`
-  );
-  if (!isProduction && err.stack && statusCode >= 500) {
-    console.error(err.stack);
+  // Log meaningful error context using the centralized logger.
+  const requestMeta = {
+    method: req.method,
+    url: req.originalUrl,
+    statusCode,
+  };
+  if (statusCode >= 500) {
+    logger.error('Server error handled', err, requestMeta);
+  } else {
+    logger.warn(normalized.message, requestMeta);
   }
 
   const responseBody = {

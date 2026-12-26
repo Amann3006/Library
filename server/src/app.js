@@ -4,6 +4,7 @@ import healthRoutes from './routes/healthRoutes.js';
 import bookRoutes from './routes/bookRoutes.js';
 import notFound from './middleware/notFound.js';
 import errorHandler from './middleware/errorHandler.js';
+import logger from './utils/logger.js';
 
 const app = express();
 
@@ -38,12 +39,12 @@ app.use((req, res, next) => {
 app.use(express.json({ limit: '100kb' }));
 app.use(express.urlencoded({ extended: true, limit: '100kb' }));
 
-// Lightweight request logger
+// Lightweight HTTP request logger
 app.use((req, res, next) => {
   const start = Date.now();
   res.on('finish', () => {
     const duration = Date.now() - start;
-    console.log(`[http] ${req.method} ${req.originalUrl} -> ${res.statusCode} (${duration}ms)`);
+    logger.http(req.method, req.originalUrl, res.statusCode, duration);
   });
   next();
 });

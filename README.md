@@ -52,7 +52,8 @@ Libray/
 │   │   │   └── healthRoutes.js       # /api/health router
 │   │   ├── utils/
 │   │   │   ├── AppError.js           # Operational error class with HTTP status code
-│   │   │   └── asyncHandler.js       # Async wrapper forwarding rejections to next(err)
+│   │   │   ├── asyncHandler.js       # Async wrapper forwarding rejections to next(err)
+│   │   │   └── logger.js             # Timestamped structured logger with redaction
 │   │   ├── app.js                    # Express middleware & route wiring
 │   │   └── index.js                  # Entrypoint: env loading, DB connect, error guards, shutdown
 │   ├── .env.example                  # Server env template
@@ -95,6 +96,7 @@ cp client/.env.example client/.env
 | --- | --- | --- |
 | `PORT` | `5000` | Port for the Express API server |
 | `NODE_ENV` | `development` | Set to `production` to hide stack traces and internal error details |
+| `LOG_LEVEL` | `http` | Log verbosity: `error`, `warn`, `info`, or `http` |
 | `MONGODB_URI` | `mongodb://127.0.0.1:27017/library_management_day5` | MongoDB connection string (local or Atlas) |
 | `CLIENT_ORIGIN` | `http://localhost:5173` | Allowed CORS origin(s), comma-separated |
 
@@ -153,14 +155,31 @@ Base path: `/api` (accessible directly on `http://localhost:5000/api` or through
 
 ### Testing in Postman
 
-1. `GET http://localhost:5000/api/health` — verify server and MongoDB status.
-2. `GET http://localhost:5173/api/health` — verify the Vite proxy forwards `/api` requests.
-3. `POST http://localhost:5000/api/books` — create a book with the JSON body above.
-4. Repeat the `POST` with the same ISBN (with or without hyphens) — expect `409 Conflict`.
-5. `POST` with missing fields, negative `availableCopies`, or malformed JSON — expect `400 Bad Request`.
-6. `GET http://localhost:5000/api/books?search=Martin` — verify search by author (or title).
-7. `GET http://localhost:5000/api/books/not-an-id` — expect `400 Bad Request`.
-8. `GET http://localhost:5000/api/does-not-exist` — expect `404 Not Found`.
+**Success cases:**
+1. `GET http://localhost:5000/api/health` — verify server and MongoDB status (`200`, `status: "ok"`).
+2. `GET http://localhost:5173/api/health` — verify Vite proxy forwarding (`200`).
+3. `POST http://localhost:5000/api/books` — create a book with valid JSON (`201`, ISBN normalized).
+4. `GET http://localhost:5000/api/books` — list all books (`200`). Also try `?search=Martin` to filter by title or author.
+5. `GET http://localhost:5000/api/books/:id` — fetch the created book by its MongoDB `_id` (`200`).
+6. `PUT http://localhost:5000/api/books/:id` — update fields such as `{ "availableCopies": 6 }` (`200`).
+7. `DELETE http://localhost:5000/api/books/:id` — delete the created book (`200`).
+
+**Failure cases (verify server stays running after each):**
+1. Missing required fields (`POST` `{ "title": "Only Title" }`) → `400 Bad Request` with `details`.
+2. Invalid ISBN (`POST` with `"isbn": "12345"`) → `400 Bad Request`.
+3. Duplicate ISBN (repeat `POST` with the same ISBN, with or without hyphens) → `409 Conflict`.
+4. Negative `availableCopies` (`POST` with `"availableCopies": -3`) → `400 Bad Request`.
+5. Invalid MongoDB ObjectId (`GET /api/books/invalid-id-123`) → `400 Bad Request`.
+6. Nonexistent book ID (`GET /api/books/000000000000000000000000`) → `404 Not Found`.
+7. Malformed JSON body (`POST` `{bad json` with `Content-Type: application/json`) → `400 Bad Request`.
+8. Undefined API route (`GET /api/does-not-exist`) → `404 Not Found`.
+9. Database connection failure (start backend with an unreachable `MONGODB_URI`) → `/api/health` returns `200` (`status: "degraded"`), `/api/books` returns `503 Service Unavailable`.
+
+## Validation Strategy
+
+- Request validation lives in reusable middleware inside `server/src/middleware/validateBook.js` (`validateObjectId`, `validateCreateBook`, `validateUpdateBook`).
+- Validates required fields (`title`, `author`, `isbn`, `category`, `availableCopies`), normalizes ISBN (removes hyphens/spaces, uppercases) and checks ISBN-10/ISBN-13 format, enforces non-negative integer `availableCopies`, rejects invalid ObjectIds, and blocks empty `PUT` payloads.
+- Schema-level rules in `server/src/models/Book.js` act as a second line of defense at the database layer.
 
 ## Error-Handling Strategy
 
@@ -179,14 +198,26 @@ Base path: `/api` (accessible directly on `http://localhost:5000/api` or through
        "details": [{ "field": "isbn", "message": "..." }]
      }
      ```
-   - Logs method, URL, status code, error name, and message on the server.
-   - Hides stack traces and unexpected internal error messages when `NODE_ENV=production`.
+   - Uses `logger.error()` for `5xx`/unexpected errors and `logger.warn()` for expected `4xx` client errors, including timestamp, HTTP method, URL, and status code.
+   - Guards with `res.headersSent` and hides stack traces and unexpected internal error messages when `NODE_ENV=production`.
 4. **404 & process-level safety (`middleware/notFound.js`, `src/index.js`)**
    - Unmatched routes return JSON `404` errors.
    - `uncaughtException`, `unhandledRejection`, `EADDRINUSE`, and `SIGINT`/`SIGTERM` graceful shutdown are all handled explicitly.
 
+## Logging Strategy
+
+- Centralized in `server/src/utils/logger.js` with zero external dependencies (can later be swapped for Winston or Pino without changing callers).
+- **Consistent format:** `[ISO-TIMESTAMP] [LEVEL] Message | {metadata}`.
+- **Log levels:** `error` (failures, DB outages, 5xx), `warn` (disconnects, 4xx client errors), `info` (startup, shutdown, index verification), and `http` (method, URL, status code, duration in ms). Controlled via `LOG_LEVEL`.
+- **Security hygiene:** Automatically redacts MongoDB URI credentials (`mongodb+srv://***:***@...`) and sensitive metadata keys (`password`, `token`, `authorization`, `secret`, `cookie`, `mongodb_uri`, `apiKey`), and suppresses stack traces when `NODE_ENV=production`.
+
 ## Important Design Decisions
 
+- **Why routes and controllers are separated:** Route files (`routes/`) declare URL paths, HTTP methods, and middleware order, while controllers (`controllers/`) contain the database and business logic. This keeps endpoints scannable, reusable, and easier to test.
+- **Why validation middleware is reusable:** Putting validation in `middleware/validateBook.js` keeps controllers focused on business logic, avoids duplicating checks across endpoints, and ensures consistent `400` JSON responses.
+- **Why global error handling is important:** A single 4-argument Express error middleware (`middleware/errorHandler.js`) prevents unhandled errors from crashing the server, standardizes HTTP status codes and JSON error shapes, and ensures production responses never leak stack traces or internal details.
+- **Why ISBN should be unique:** ISBN uniquely identifies a book edition. Normalizing hyphens/spaces and enforcing a unique MongoDB index prevents duplicate catalog entries and returns a clear `409 Conflict`.
+- **Why errors should be logged:** Structured server-side logs (timestamps, method, URL, status code, error name/message) let developers diagnose outages, bad requests, and production bugs without exposing sensitive details to users.
 - **Separate `library_management_day5` database name:** During local testing, an existing `library_management` MongoDB database already contained prior collections (`books`, `borrows`, `users`) with a legacy uppercase `ISBN_1` unique index. Using `library_management_day5` keeps that existing data untouched while giving this project a clean schema and index layout.
 - **No hardcoded backend URLs in React:** Frontend API helpers read `VITE_API_BASE_URL` (default `/api`). Only `client/vite.config.js` reads `VITE_API_PROXY_TARGET` to forward `/api` traffic in development.
 - **Calling `Book.init()` after `connectDB()`:** Ensures the unique `isbn` index is built before the server accepts requests on a brand-new database (preventing a race condition where an immediate duplicate insert could slip past before background index creation completes).

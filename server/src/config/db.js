@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import logger from '../utils/logger.js';
 
 const READY_STATES = {
   0: 'disconnected',
@@ -14,15 +15,15 @@ const registerConnectionListeners = () => {
   listenersRegistered = true;
 
   mongoose.connection.on('connected', () => {
-    console.log(`[db] MongoDB connected (${mongoose.connection.name})`);
+    logger.info('MongoDB connected', { database: mongoose.connection.name });
   });
 
   mongoose.connection.on('disconnected', () => {
-    console.warn('[db] MongoDB disconnected');
+    logger.warn('MongoDB disconnected');
   });
 
   mongoose.connection.on('error', (error) => {
-    console.error(`[db] MongoDB runtime error: ${error.message}`);
+    logger.error('MongoDB runtime error', error);
   });
 };
 
@@ -47,8 +48,8 @@ export const connectDB = async (uri) => {
   registerConnectionListeners();
 
   if (!uri || !uri.trim()) {
-    console.error(
-      '[db] MONGODB_URI is not configured. Create server/.env from server/.env.example and set MONGODB_URI.'
+    logger.error(
+      'MONGODB_URI is not configured. Create server/.env from server/.env.example and set MONGODB_URI.'
     );
     return false;
   }
@@ -59,9 +60,9 @@ export const connectDB = async (uri) => {
     });
     return true;
   } catch (error) {
-    console.error(`[db] Initial MongoDB connection failed: ${error.message}`);
-    console.error(
-      '[db] Server will keep running so /api/health reports the outage. Database routes will return 503 until MongoDB is available.'
+    logger.error('Initial MongoDB connection failed', error);
+    logger.warn(
+      'Server will keep running so /api/health reports the outage. Database routes will return 503 until MongoDB is available.'
     );
     return false;
   }
