@@ -1,9 +1,10 @@
 import mongoose from 'mongoose';
 import AppError from '../utils/AppError.js';
-import { normalizeIsbn } from '../models/Book.js';
+import { MAX_COPIES, MIN_PUBLISHED_YEAR, normalizeIsbn } from '../models/Book.js';
 
 const ISBN_PATTERN = /^(?:\d{9}[\dX]|\d{13})$/;
-const ALLOWED_BOOK_FIELDS = ['title', 'author', 'isbn', 'category', 'availableCopies'];
+const REQUIRED_BOOK_FIELDS = ['title', 'author', 'isbn', 'category', 'totalCopies', 'availableCopies'];
+const ALLOWED_BOOK_FIELDS = [...REQUIRED_BOOK_FIELDS, 'publishedYear'];
 
 const isPlainObject = (value) =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -28,8 +29,12 @@ const validateFieldValue = (field, value, errors) => {
   }
 
   if (field === 'isbn') {
+    if (typeof value !== 'string') {
+      errors.push({ field, message: 'ISBN must be a string.' });
+      return value;
+    }
     const normalized = normalizeIsbn(value);
-    if (typeof normalized !== 'string' || !ISBN_PATTERN.test(normalized)) {
+    if (!normalized || normalized.length > 13 || !ISBN_PATTERN.test(normalized)) {
       errors.push({
         field,
         message: 'ISBN must be a valid ISBN-10 or ISBN-13 (hyphens and spaces are allowed).',
@@ -47,14 +52,42 @@ const validateFieldValue = (field, value, errors) => {
     return typeof value === 'string' ? value.trim() : value;
   }
 
-  if (field === 'availableCopies') {
-    const numeric = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
-    if (typeof numeric !== 'number' || Number.isNaN(numeric) || !Number.isInteger(numeric)) {
-      errors.push({ field, message: 'Available copies must be a whole number.' });
-    } else if (numeric < 0) {
-      errors.push({ field, message: 'Available copies cannot be negative.' });
+  if (field === 'totalCopies') {
+    if (typeof value !== 'number' || Number.isNaN(value) || !Number.isInteger(value)) {
+      errors.push({ field, message: 'Total copies must be a whole number.' });
+    } else if (value < 1) {
+      errors.push({ field, message: 'Total copies must be at least 1.' });
+    } else if (value > MAX_COPIES) {
+      errors.push({ field, message: `Total copies cannot exceed ${MAX_COPIES}.` });
     }
-    return numeric;
+    return value;
+  }
+
+  if (field === 'availableCopies') {
+    if (typeof value !== 'number' || Number.isNaN(value) || !Number.isInteger(value)) {
+      errors.push({ field, message: 'Available copies must be a whole number.' });
+    } else if (value < 0) {
+      errors.push({ field, message: 'Available copies cannot be negative.' });
+    } else if (value > MAX_COPIES) {
+      errors.push({ field, message: `Available copies cannot exceed ${MAX_COPIES}.` });
+    }
+    return value;
+  }
+
+  if (field === 'publishedYear') {
+    if (value === null || value === undefined) {
+      return undefined;
+    }
+    const maxYear = new Date().getFullYear() + 1;
+    if (typeof value !== 'number' || Number.isNaN(value) || !Number.isInteger(value)) {
+      errors.push({ field, message: 'Published year must be a whole number.' });
+    } else if (value < MIN_PUBLISHED_YEAR || value > maxYear) {
+      errors.push({
+        field,
+        message: `Published year must be between ${MIN_PUBLISHED_YEAR} and ${maxYear}.`,
+      });
+    }
+    return value;
   }
 
   return value;
@@ -66,7 +99,7 @@ const validateFieldValue = (field, value, errors) => {
 export const validateObjectId = (req, res, next) => {
   const { id } = req.params;
   if (!mongoose.Types.ObjectId.isValid(id)) {
-    return next(new AppError(`Invalid book ID format: "${id}".`, 400));
+    return next(new AppError(`Invalid ID format: "${id}".`, 400));
   }
   return next();
 };
@@ -82,12 +115,30 @@ export const validateCreateBook = (req, res, next) => {
   const errors = [];
   const sanitized = {};
 
-  for (const field of ALLOWED_BOOK_FIELDS) {
+  for (const field of REQUIRED_BOOK_FIELDS) {
     if (req.body[field] === undefined || req.body[field] === null) {
       errors.push({ field, message: `${field} is required.` });
     } else {
       sanitized[field] = validateFieldValue(field, req.body[field], errors);
     }
+  }
+
+  if (req.body.publishedYear !== undefined) {
+    const year = validateFieldValue('publishedYear', req.body.publishedYear, errors);
+    if (year !== undefined) {
+      sanitized.publishedYear = year;
+    }
+  }
+
+  if (
+    typeof sanitized.availableCopies === 'number' &&
+    typeof sanitized.totalCopies === 'number' &&
+    sanitized.availableCopies > sanitized.totalCopies
+  ) {
+    errors.push({
+      field: 'availableCopies',
+      message: 'Available copies cannot exceed total copies.',
+    });
   }
 
   if (errors.length > 0) {
@@ -123,11 +174,22 @@ export const validateUpdateBook = (req, res, next) => {
   const sanitized = {};
 
   for (const field of providedFields) {
-    if (req.body[field] === null) {
+    if (req.body[field] === null && field !== 'publishedYear') {
       errors.push({ field, message: `${field} cannot be null.` });
     } else {
       sanitized[field] = validateFieldValue(field, req.body[field], errors);
     }
+  }
+
+  if (
+    typeof sanitized.availableCopies === 'number' &&
+    typeof sanitized.totalCopies === 'number' &&
+    sanitized.availableCopies > sanitized.totalCopies
+  ) {
+    errors.push({
+      field: 'availableCopies',
+      message: 'Available copies cannot exceed total copies.',
+    });
   }
 
   if (errors.length > 0) {

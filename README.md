@@ -39,23 +39,33 @@ Libray/
 │   │   │   └── db.js                 # Centralized Mongoose connect/disconnect/status helpers
 │   │   ├── controllers/
 │   │   │   ├── bookController.js     # Book CRUD + search handlers
-│   │   │   └── healthController.js   # Health-check handler
+│   │   │   ├── healthController.js   # Health-check handler
+│   │   │   └── memberController.js   # Member CRUD + search/filter handlers
 │   │   ├── middleware/
 │   │   │   ├── dbCheck.js            # Fails fast with 503 when MongoDB is disconnected
 │   │   │   ├── errorHandler.js       # Centralized error-handling middleware
 │   │   │   ├── notFound.js           # 404 handler for undefined routes
-│   │   │   └── validateBook.js       # Input & ObjectId validation middleware
+│   │   │   ├── validateBook.js       # Book & ObjectId validation middleware
+│   │   │   └── validateMember.js     # Member validation middleware
 │   │   ├── models/
-│   │   │   └── Book.js               # Mongoose Book schema (normalized unique ISBN)
+│   │   │   ├── Book.js               # Mongoose Book schema + virtuals + indexes
+│   │   │   └── Member.js             # Mongoose Member schema + virtuals + indexes
 │   │   ├── routes/
 │   │   │   ├── bookRoutes.js         # /api/books router
-│   │   │   └── healthRoutes.js       # /api/health router
+│   │   │   ├── healthRoutes.js       # /api/health router
+│   │   │   └── memberRoutes.js       # /api/members router
 │   │   ├── utils/
 │   │   │   ├── AppError.js           # Operational error class with HTTP status code
 │   │   │   ├── asyncHandler.js       # Async wrapper forwarding rejections to next(err)
 │   │   │   └── logger.js             # Timestamped structured logger with redaction
 │   │   ├── app.js                    # Express middleware & route wiring
 │   │   └── index.js                  # Entrypoint: env loading, DB connect, error guards, shutdown
+│   ├── tests/
+│   │   ├── helpers/testDb.js         # Isolated test DB helper (library_management_day6_test)
+│   │   ├── book.schema.test.js       # Book schema & edge-case tests
+│   │   ├── member.schema.test.js     # Member schema & edge-case tests
+│   │   └── api.integration.test.js   # End-to-end API & virtual serialization tests
+│   ├── vitest.config.js              # Vitest runner configuration
 │   ├── .env.example                  # Server env template
 │   ├── .env                          # Local non-secret config (gitignored)
 │   └── package.json
@@ -137,8 +147,60 @@ Base path: `/api` (accessible directly on `http://localhost:5000/api` or through
 | `POST` | `/api/books` | Create a new book | `201` | `400`, `409` (duplicate ISBN), `503` |
 | `PUT` | `/api/books/:id` | Update one or more fields of a book | `200` | `400`, `404`, `409`, `503` |
 | `DELETE` | `/api/books/:id` | Delete a book by ID | `200` | `400`, `404`, `503` |
+| `GET` | `/api/members` | List all members (optional `?search=` & `?membershipType=`) | `200` | `503` |
+| `GET` | `/api/members/:id` | Get a single member by MongoDB ObjectId | `200` | `400`, `404`, `503` |
+| `POST` | `/api/members` | Register a new member | `201` | `400`, `409` (duplicate email), `503` |
+| `PUT` | `/api/members/:id` | Update one or more fields of a member | `200` | `400`, `404`, `409`, `503` |
+| `DELETE` | `/api/members/:id` | Delete a member by ID | `200` | `400`, `404`, `503` |
 
-### Book Model Fields
+## Mongoose Schemas (Day 6)
+
+### Book Schema (`server/src/models/Book.js`)
+
+| Field | Type | Rules & Validation | Index |
+| --- | --- | --- | --- |
+| `title` | `String` | Required, trimmed, length `1–200` | `{ title: 1 }` |
+| `author` | `String` | Required, trimmed, length `1–150` | `{ author: 1 }` |
+| `isbn` | `String` | Required, trimmed, normalized (spaces/hyphens removed, uppercased), ISBN-10/ISBN-13, max `13` chars | Unique `{ isbn: 1 }` |
+| `category` | `String` | Required, trimmed, length `1–80` | `{ category: 1 }` |
+| `totalCopies` | `Number` | Required, integer, min `1`, max `10000` | — |
+| `availableCopies` | `Number` | Required, integer, min `0`, max `10000`, custom rule: `availableCopies <= totalCopies` | — |
+| `publishedYear` | `Number` | Optional, integer, between `1450` and `currentYear + 1` | — |
+
+- **Virtual (`availabilityStatus`)**: `"Out of Stock"` when `availableCopies === 0`, `"Partially Available"` when `availableCopies < totalCopies`, otherwise `"Available"`.
+- **Instance Method**: `book.hasAvailableCopies()` returns `this.availableCopies > 0`.
+
+### Member Schema (`server/src/models/Member.js`)
+
+| Field | Type | Rules & Validation | Index |
+| --- | --- | --- | --- |
+| `name` | `String` | Required, trimmed, length `2–120` | — |
+| `email` | `String` | Required, trimmed, lowercased, email regex, max `254` chars | Unique `{ email: 1 }` |
+| `phone` | `String` | Optional, trimmed, max `20` chars, matches `/^\+?[\d\s()-]{7,20}$/` | — |
+| `membershipType` | `String` | Required, lowercased, enum `student` / `regular` / `premium`, default `regular` | `{ membershipType: 1 }` |
+| `isActive` | `Boolean` | Default `true` | `{ isActive: 1 }` |
+
+- **Virtual (`membershipStatus`)**: `"Active Member"` when `isActive === true`, otherwise `"Inactive Member"`.
+- **Instance Method**: `member.isMembershipActive()` returns `Boolean(this.isActive)`.
+
+### Schema Options, Virtuals & Unique Indexes
+
+- **Options**: Both schemas enable `timestamps: true` (`createdAt`, `updatedAt`), `versionKey: false`, `id: false`, `toJSON: { virtuals: true }`, and `toObject: { virtuals: true }`.
+- **Virtuals vs. Database Fields**: Actual schema fields are persisted to MongoDB documents. Virtual properties (`availabilityStatus`, `membershipStatus`) are **computed dynamically at read/serialization time** and are never stored in MongoDB — avoiding stale derived state and duplicate storage. (Controllers return hydrated Mongoose documents rather than `.lean()` objects so virtuals serialize into JSON responses.)
+- **Unique Indexes vs. Validators**: Mongoose's `unique: true` is **not** a normal schema validator — it tells MongoDB to build a unique index (`{ isbn: 1 }`, `{ email: 1 }`). Duplicate inserts throw MongoDB error code `11000`, which `errorHandler.js` maps to `409 Conflict`. Both indexes are initialized via `Promise.all([Book.init(), Member.init()])` before the server begins accepting requests.
+
+### Running Automated Edge-Case Tests (Vitest)
+
+```bash
+npm test
+# or directly inside server/:
+npm --prefix server run test
+npm --prefix server run test:watch
+```
+
+Tests run against an isolated database (`library_management_day6_test`, dropped automatically in `afterAll`) and cover empty/missing inputs, very large inputs, wrong-type inputs, duplicate ISBN/email conflicts, `totalCopies = 0`, `availableCopies > totalCopies`, invalid email/enum values, virtual serialization, non-persistence of virtuals, and HTTP integration checks.
+
+### Example Book Payload
 
 ```json
 {
@@ -146,12 +208,11 @@ Base path: `/api` (accessible directly on `http://localhost:5000/api` or through
   "author": "Robert C. Martin",
   "isbn": "978-0-13-235088-4",
   "category": "Computer Science",
-  "availableCopies": 4
+  "totalCopies": 5,
+  "availableCopies": 4,
+  "publishedYear": 2008
 }
 ```
-
-- `isbn` is normalized (spaces and hyphens stripped, uppercased) and validated as ISBN-10 or ISBN-13, with a unique index.
-- `availableCopies` must be a whole number (`>= 0`).
 
 ### Testing in Postman
 

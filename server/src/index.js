@@ -2,6 +2,7 @@ import 'dotenv/config';
 import app from './app.js';
 import { connectDB, disconnectDB } from './config/db.js';
 import Book from './models/Book.js';
+import Member from './models/Member.js';
 import logger from './utils/logger.js';
 
 const PORT = Number(process.env.PORT) || 5000;
@@ -43,11 +44,11 @@ const startServer = async () => {
 
   if (connected) {
     try {
-      // Ensure unique indexes (such as isbn) are built before serving requests.
-      await Book.init();
-      logger.info('Book indexes verified.');
+      // Ensure unique and search indexes (such as isbn and email) are built before serving requests.
+      await Promise.all([Book.init(), Member.init()]);
+      logger.info('Book and Member indexes verified.');
     } catch (error) {
-      logger.error('Failed to verify Book indexes', error);
+      logger.error('Failed to verify model indexes', error);
     }
   }
 

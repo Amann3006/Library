@@ -5,7 +5,9 @@ const INITIAL_VALUES = {
   author: '',
   isbn: '',
   category: '',
+  totalCopies: '1',
   availableCopies: '1',
+  publishedYear: '',
 };
 
 const ISBN_PATTERN = /^(?:\d{9}[\dX]|\d{13})$/;
@@ -38,12 +40,32 @@ function validateForm(values) {
     errors.category = 'Category cannot exceed 80 characters.';
   }
 
+  let parsedTotal = null;
+  if (values.totalCopies === '') {
+    errors.totalCopies = 'Enter the total number of copies.';
+  } else {
+    parsedTotal = Number(values.totalCopies);
+    if (!Number.isInteger(parsedTotal) || parsedTotal < 1 || parsedTotal > 10000) {
+      errors.totalCopies = 'Total copies must be a whole number between 1 and 10,000.';
+    }
+  }
+
   if (values.availableCopies === '') {
     errors.availableCopies = 'Enter the number of available copies.';
   } else {
     const parsed = Number(values.availableCopies);
-    if (!Number.isInteger(parsed) || parsed < 0) {
-      errors.availableCopies = 'Available copies must be a whole number of 0 or more.';
+    if (!Number.isInteger(parsed) || parsed < 0 || parsed > 10000) {
+      errors.availableCopies = 'Available copies must be a whole number between 0 and 10,000.';
+    } else if (parsedTotal !== null && Number.isInteger(parsedTotal) && parsed > parsedTotal) {
+      errors.availableCopies = 'Available copies cannot exceed total copies.';
+    }
+  }
+
+  if (values.publishedYear !== '') {
+    const parsedYear = Number(values.publishedYear);
+    const maxYear = new Date().getFullYear() + 1;
+    if (!Number.isInteger(parsedYear) || parsedYear < 1450 || parsedYear > maxYear) {
+      errors.publishedYear = `Published year must be between 1450 and ${maxYear}.`;
     }
   }
 
@@ -73,7 +95,9 @@ export default function BookFormModal({ isOpen, book, submitting, serverError, s
               author: book.author || '',
               isbn: book.isbn || '',
               category: book.category || '',
+              totalCopies: String(book.totalCopies ?? Math.max(1, book.availableCopies ?? 1)),
               availableCopies: String(book.availableCopies ?? 0),
+              publishedYear: book.publishedYear ? String(book.publishedYear) : '',
             }
           : INITIAL_VALUES
       );
@@ -184,21 +208,32 @@ export default function BookFormModal({ isOpen, book, submitting, serverError, s
     const errors = validateForm(values);
     setFieldErrors(errors);
 
-    const firstInvalidField = ['title', 'author', 'isbn', 'category', 'availableCopies'].find(
-      (field) => errors[field]
-    );
+    const firstInvalidField = [
+      'title',
+      'author',
+      'isbn',
+      'category',
+      'totalCopies',
+      'availableCopies',
+      'publishedYear',
+    ].find((field) => errors[field]);
     if (firstInvalidField) {
       fieldRefs.current[firstInvalidField]?.focus();
       return;
     }
 
-    onSubmit({
+    const payload = {
       title: values.title.trim(),
       author: values.author.trim(),
       isbn: values.isbn.trim(),
       category: values.category.trim(),
+      totalCopies: Number(values.totalCopies),
       availableCopies: Number(values.availableCopies),
-    });
+    };
+    if (values.publishedYear !== '') {
+      payload.publishedYear = Number(values.publishedYear);
+    }
+    onSubmit(payload);
   };
 
   return (
@@ -355,6 +390,64 @@ export default function BookFormModal({ isOpen, book, submitting, serverError, s
           </div>
 
           <div className="field">
+            <label htmlFor="book-published-year">Published Year</label>
+            <input
+              ref={(el) => {
+                fieldRefs.current.publishedYear = el;
+              }}
+              id="book-published-year"
+              name="publishedYear"
+              type="number"
+              min="1450"
+              max={new Date().getFullYear() + 1}
+              step="1"
+              inputMode="numeric"
+              placeholder="Optional"
+              value={values.publishedYear}
+              onChange={handleChange}
+              onBlur={handleBlur}
+              aria-invalid={fieldErrors.publishedYear ? 'true' : 'false'}
+              aria-describedby={fieldErrors.publishedYear ? 'book-year-error' : undefined}
+            />
+            {fieldErrors.publishedYear && (
+              <p id="book-year-error" className="field-error">
+                {fieldErrors.publishedYear}
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="field-row">
+          <div className="field">
+            <label htmlFor="book-total-copies">
+              Total Copies <span aria-hidden="true" className="required-mark">*</span>
+            </label>
+            <input
+              ref={(el) => {
+                fieldRefs.current.totalCopies = el;
+              }}
+              id="book-total-copies"
+              name="totalCopies"
+              type="number"
+              min="1"
+              max="10000"
+              step="1"
+              inputMode="numeric"
+              required
+              value={values.totalCopies}
+              onChange={handleChange}
+              onBlur={handleBlur}
+              aria-invalid={fieldErrors.totalCopies ? 'true' : 'false'}
+              aria-describedby={fieldErrors.totalCopies ? 'book-total-copies-error' : undefined}
+            />
+            {fieldErrors.totalCopies && (
+              <p id="book-total-copies-error" className="field-error">
+                {fieldErrors.totalCopies}
+              </p>
+            )}
+          </div>
+
+          <div className="field">
             <label htmlFor="book-copies">
               Available Copies <span aria-hidden="true" className="required-mark">*</span>
             </label>
@@ -366,6 +459,7 @@ export default function BookFormModal({ isOpen, book, submitting, serverError, s
               name="availableCopies"
               type="number"
               min="0"
+              max="10000"
               step="1"
               inputMode="numeric"
               required

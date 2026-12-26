@@ -34,14 +34,17 @@ const normalizeError = (err) => {
     return new AppError('Validation failed. Please check the provided fields.', 400, details);
   }
 
-  // MongoDB duplicate key error (e.g. duplicate ISBN)
+  // MongoDB duplicate key error (e.g. duplicate ISBN or email)
   if (err.code === 11000) {
     const duplicateFields = Object.keys(err.keyValue || err.keyPattern || {});
     const fieldLabel = duplicateFields.length > 0 ? duplicateFields.join(', ') : 'field';
-    const message =
-      fieldLabel === 'isbn'
-        ? `A book with ISBN "${err.keyValue?.isbn}" already exists.`
-        : `Duplicate value for ${fieldLabel}. Please use a unique value.`;
+    let message = `Duplicate value for ${fieldLabel}. Please use a unique value.`;
+
+    if (fieldLabel === 'isbn') {
+      message = `A book with ISBN "${err.keyValue?.isbn}" already exists.`;
+    } else if (fieldLabel === 'email') {
+      message = `A member with email "${err.keyValue?.email}" already exists.`;
+    }
 
     return new AppError(message, 409, [
       { field: fieldLabel, message },

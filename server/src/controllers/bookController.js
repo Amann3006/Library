@@ -17,7 +17,8 @@ export const getBooks = asyncHandler(async (req, res) => {
     filter.$or = [{ title: pattern }, { author: pattern }];
   }
 
-  const books = await Book.find(filter).sort({ createdAt: -1 }).lean();
+  // Return Mongoose documents (not .lean()) so virtuals like availabilityStatus are serialized.
+  const books = await Book.find(filter).sort({ createdAt: -1 });
 
   res.status(200).json({
     success: true,
@@ -31,7 +32,7 @@ export const getBooks = asyncHandler(async (req, res) => {
  * Returns a single book by its MongoDB ObjectId.
  */
 export const getBookById = asyncHandler(async (req, res) => {
-  const book = await Book.findById(req.params.id).lean();
+  const book = await Book.findById(req.params.id);
 
   if (!book) {
     throw new AppError(`Book not found with ID "${req.params.id}".`, 404);
@@ -62,14 +63,15 @@ export const createBook = asyncHandler(async (req, res) => {
  * Updates an existing book's details.
  */
 export const updateBook = asyncHandler(async (req, res) => {
-  const book = await Book.findByIdAndUpdate(req.params.id, req.body, {
-    new: true,
-    runValidators: true,
-  });
+  const book = await Book.findById(req.params.id);
 
   if (!book) {
     throw new AppError(`Book not found with ID "${req.params.id}".`, 404);
   }
+
+  // Use .set() + .save() so cross-field validators (availableCopies <= totalCopies) run reliably.
+  book.set(req.body);
+  await book.save();
 
   res.status(200).json({
     success: true,

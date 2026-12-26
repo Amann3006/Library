@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import healthRoutes from './routes/healthRoutes.js';
 import bookRoutes from './routes/bookRoutes.js';
+import memberRoutes from './routes/memberRoutes.js';
 import notFound from './middleware/notFound.js';
 import errorHandler from './middleware/errorHandler.js';
 import logger from './utils/logger.js';
@@ -57,6 +58,7 @@ app.get('/', (req, res) => {
     endpoints: {
       health: '/api/health',
       books: '/api/books',
+      members: '/api/members',
     },
   });
 });
@@ -64,6 +66,7 @@ app.get('/', (req, res) => {
 // Feature routes
 app.use('/api/health', healthRoutes);
 app.use('/api/books', bookRoutes);
+app.use('/api/members', memberRoutes);
 
 // 404 handler for undefined routes
 app.use(notFound);
