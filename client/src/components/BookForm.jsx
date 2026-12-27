@@ -1,4 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import {
+  parseBookFormValues,
+  sanitizeBookPayload,
+  validateBookPayload,
+} from '../utils/validateBookForm.js';
 
 const INITIAL_VALUES = {
   title: '',
@@ -10,69 +15,25 @@ const INITIAL_VALUES = {
   publishedYear: '',
 };
 
-const ISBN_PATTERN = /^(?:\d{9}[\dX]|\d{13})$/;
+const FIELD_ORDER = [
+  'title',
+  'author',
+  'isbn',
+  'category',
+  'publishedYear',
+  'totalCopies',
+  'availableCopies',
+];
 
-function validateForm(values) {
-  const errors = {};
-
-  if (!values.title.trim()) {
-    errors.title = 'Enter a book title.';
-  } else if (values.title.trim().length > 200) {
-    errors.title = 'Title cannot exceed 200 characters.';
-  }
-
-  if (!values.author.trim()) {
-    errors.author = 'Enter the author name.';
-  } else if (values.author.trim().length > 150) {
-    errors.author = 'Author name cannot exceed 150 characters.';
-  }
-
-  const normalizedIsbn = values.isbn.trim().replace(/[\s-]+/g, '').toUpperCase();
-  if (!normalizedIsbn) {
-    errors.isbn = 'Enter an ISBN-10 or ISBN-13.';
-  } else if (!ISBN_PATTERN.test(normalizedIsbn)) {
-    errors.isbn = 'ISBN must have 10 or 13 characters (digits, with optional X on ISBN-10).';
-  }
-
-  if (!values.category.trim()) {
-    errors.category = 'Enter a category (for example, Fiction or Programming).';
-  } else if (values.category.trim().length > 80) {
-    errors.category = 'Category cannot exceed 80 characters.';
-  }
-
-  let parsedTotal = null;
-  if (values.totalCopies === '') {
-    errors.totalCopies = 'Enter the total number of copies.';
-  } else {
-    parsedTotal = Number(values.totalCopies);
-    if (!Number.isInteger(parsedTotal) || parsedTotal < 1 || parsedTotal > 10000) {
-      errors.totalCopies = 'Total copies must be a whole number between 1 and 10,000.';
-    }
-  }
-
-  if (values.availableCopies === '') {
-    errors.availableCopies = 'Enter the number of available copies.';
-  } else {
-    const parsed = Number(values.availableCopies);
-    if (!Number.isInteger(parsed) || parsed < 0 || parsed > 10000) {
-      errors.availableCopies = 'Available copies must be a whole number between 0 and 10,000.';
-    } else if (parsedTotal !== null && Number.isInteger(parsedTotal) && parsed > parsedTotal) {
-      errors.availableCopies = 'Available copies cannot exceed total copies.';
-    }
-  }
-
-  if (values.publishedYear !== '') {
-    const parsedYear = Number(values.publishedYear);
-    const maxYear = new Date().getFullYear() + 1;
-    if (!Number.isInteger(parsedYear) || parsedYear < 1450 || parsedYear > maxYear) {
-      errors.publishedYear = `Published year must be between 1450 and ${maxYear}.`;
-    }
-  }
-
-  return errors;
-}
-
-export default function BookFormModal({ isOpen, book, submitting, serverError, serverDetails, onClose, onSubmit }) {
+export default function BookForm({
+  isOpen,
+  book = null,
+  submitting = false,
+  serverError = '',
+  serverDetails = [],
+  onClose,
+  onSubmit,
+}) {
   const dialogRef = useRef(null);
   const firstInputRef = useRef(null);
   const fieldRefs = useRef({});
@@ -103,17 +64,17 @@ export default function BookFormModal({ isOpen, book, submitting, serverError, s
       );
       setTouched({});
       setFieldErrors({});
-      if (!dialog.open) {
+      if (!dialog.open && typeof dialog.showModal === 'function') {
         dialog.showModal();
       }
       firstInputRef.current?.focus();
-    } else if (dialog.open) {
+    } else if (dialog.open && typeof dialog.close === 'function') {
       dialog.returnValue = '';
       dialog.close();
     }
   }, [isOpen, book]);
 
-  // Surface server-side field validation details (e.g., duplicate ISBN).
+  // Surface backend field validation errors (e.g., duplicate ISBN).
   useEffect(() => {
     if (!isOpen || !serverDetails?.length) return;
     const mapped = {};
@@ -127,44 +88,11 @@ export default function BookFormModal({ isOpen, book, submitting, serverError, s
     }
   }, [isOpen, serverDetails]);
 
-  // Light-dismiss fallback for browsers without native dialog closedby support (Safari).
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog || 'closedBy' in HTMLDialogElement.prototype) return;
-
-    let pressedOutside = false;
-    const isOutside = (event) => {
-      const rect = dialog.getBoundingClientRect();
-      return (
-        event.clientX < rect.left ||
-        event.clientX > rect.right ||
-        event.clientY < rect.top ||
-        event.clientY > rect.bottom
-      );
-    };
-
-    const onPointerDown = (event) => {
-      pressedOutside = isOutside(event);
-    };
-    const onPointerUp = (event) => {
-      if (pressedOutside && isOutside(event)) {
-        dialog.close();
-      }
-    };
-
-    dialog.addEventListener('pointerdown', onPointerDown);
-    dialog.addEventListener('pointerup', onPointerUp);
-    return () => {
-      dialog.removeEventListener('pointerdown', onPointerDown);
-      dialog.removeEventListener('pointerup', onPointerUp);
-    };
-  }, []);
-
   const handleClose = () => {
     if (dialogRef.current) {
       dialogRef.current.returnValue = '';
     }
-    onClose();
+    onClose?.();
   };
 
   const handleChange = (event) => {
@@ -172,16 +100,12 @@ export default function BookFormModal({ isOpen, book, submitting, serverError, s
     const nextValues = { ...values, [name]: value };
     setValues(nextValues);
 
-    // Clear field error on input as soon as the user fixes it.
     if (fieldErrors[name]) {
-      const nextErrors = validateForm(nextValues);
+      const nextErrors = validateBookPayload(parseBookFormValues(nextValues));
       setFieldErrors((prev) => {
         const updated = { ...prev };
-        if (!nextErrors[name]) {
-          delete updated[name];
-        } else {
-          updated[name] = nextErrors[name];
-        }
+        if (!nextErrors[name]) delete updated[name];
+        else updated[name] = nextErrors[name];
         return updated;
       });
     }
@@ -191,83 +115,66 @@ export default function BookFormModal({ isOpen, book, submitting, serverError, s
     const { name } = event.target;
     if (!touched[name] && !values[name]) return;
     setTouched((prev) => ({ ...prev, [name]: true }));
-    const errors = validateForm(values);
+    const errors = validateBookPayload(parseBookFormValues(values));
     setFieldErrors((prev) => {
       const updated = { ...prev };
-      if (errors[name]) {
-        updated[name] = errors[name];
-      } else {
-        delete updated[name];
-      }
+      if (errors[name]) updated[name] = errors[name];
+      else delete updated[name];
       return updated;
     });
   };
 
   const handleSubmit = (event) => {
     event.preventDefault();
-    const errors = validateForm(values);
+    const errors = validateBookPayload(parseBookFormValues(values));
     setFieldErrors(errors);
 
-    const firstInvalidField = [
-      'title',
-      'author',
-      'isbn',
-      'category',
-      'totalCopies',
-      'availableCopies',
-      'publishedYear',
-    ].find((field) => errors[field]);
-    if (firstInvalidField) {
-      fieldRefs.current[firstInvalidField]?.focus();
+    const firstInvalid = FIELD_ORDER.find((field) => errors[field]);
+    if (firstInvalid) {
+      fieldRefs.current[firstInvalid]?.focus();
       return;
     }
 
-    const payload = {
-      title: values.title.trim(),
-      author: values.author.trim(),
-      isbn: values.isbn.trim(),
-      category: values.category.trim(),
-      totalCopies: Number(values.totalCopies),
-      availableCopies: Number(values.availableCopies),
-    };
-    if (values.publishedYear !== '') {
-      payload.publishedYear = Number(values.publishedYear);
-    }
-    onSubmit(payload);
+    onSubmit?.(sanitizeBookPayload(values));
   };
+
+  const inputClass = (hasError) =>
+    `min-h-11 w-full rounded-lg border px-3 py-2 text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest ${
+      hasError ? 'border-red-700 bg-red-50' : 'border-hairline-strong bg-white'
+    }`;
 
   return (
     <dialog
       ref={dialogRef}
-      className="modal-dialog"
       aria-labelledby={titleId}
       onClose={handleClose}
       closedby="closerequest"
+      className="m-auto w-[min(540px,calc(100vw-2rem))] max-h-[calc(100vh-2rem)] overflow-y-auto rounded-xl border border-hairline bg-surface p-0 text-ink shadow-2xl"
     >
-      <div className="modal-header">
-        <h1 id={titleId} className="modal-title">
+      <div className="flex items-center justify-between border-b border-hairline px-5 py-4">
+        <h1 id={titleId} className="m-0 font-serif text-xl font-bold text-ink">
           {isEditing ? 'Edit Book' : 'Add New Book'}
         </h1>
         <button
           type="button"
-          className="icon-close-btn"
           onClick={handleClose}
           aria-label="Close dialog"
+          className="grid h-8 w-8 place-items-center rounded-lg text-xl leading-none text-ink-muted transition hover:bg-subtle hover:text-ink"
         >
           ×
         </button>
       </div>
 
-      <form onSubmit={handleSubmit} noValidate className="modal-form">
+      <form onSubmit={handleSubmit} noValidate className="space-y-4 px-5 py-4">
         {serverError && (
-          <div className="form-alert" role="alert">
+          <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800">
             {serverError}
           </div>
         )}
 
-        <div className="field">
-          <label htmlFor="book-title">
-            Title <span aria-hidden="true" className="required-mark">*</span>
+        <div className="flex flex-col gap-1">
+          <label htmlFor="book-title" className="text-sm font-semibold text-ink">
+            Title <span aria-hidden="true" className="text-red-700">*</span>
           </label>
           <input
             ref={(el) => {
@@ -284,18 +191,18 @@ export default function BookFormModal({ isOpen, book, submitting, serverError, s
             onBlur={handleBlur}
             aria-invalid={fieldErrors.title ? 'true' : 'false'}
             aria-describedby={fieldErrors.title ? 'book-title-error' : undefined}
-            autoComplete="off"
+            className={inputClass(Boolean(fieldErrors.title))}
           />
           {fieldErrors.title && (
-            <p id="book-title-error" className="field-error">
+            <p id="book-title-error" className="m-0 text-xs text-red-700">
               {fieldErrors.title}
             </p>
           )}
         </div>
 
-        <div className="field">
-          <label htmlFor="book-author">
-            Author <span aria-hidden="true" className="required-mark">*</span>
+        <div className="flex flex-col gap-1">
+          <label htmlFor="book-author" className="text-sm font-semibold text-ink">
+            Author <span aria-hidden="true" className="text-red-700">*</span>
           </label>
           <input
             ref={(el) => {
@@ -311,20 +218,20 @@ export default function BookFormModal({ isOpen, book, submitting, serverError, s
             onBlur={handleBlur}
             aria-invalid={fieldErrors.author ? 'true' : 'false'}
             aria-describedby={fieldErrors.author ? 'book-author-error' : undefined}
-            autoComplete="off"
+            className={inputClass(Boolean(fieldErrors.author))}
           />
           {fieldErrors.author && (
-            <p id="book-author-error" className="field-error">
+            <p id="book-author-error" className="m-0 text-xs text-red-700">
               {fieldErrors.author}
             </p>
           )}
         </div>
 
-        <div className="field">
-          <label htmlFor="book-isbn">
-            ISBN <span aria-hidden="true" className="required-mark">*</span>
+        <div className="flex flex-col gap-1">
+          <label htmlFor="book-isbn" className="text-sm font-semibold text-ink">
+            ISBN <span aria-hidden="true" className="text-red-700">*</span>
           </label>
-          <span id="book-isbn-hint" className="field-hint">
+          <span id="book-isbn-hint" className="text-xs text-ink-muted">
             ISBN-10 or ISBN-13 (hyphens and spaces are normalized automatically).
           </span>
           <input
@@ -342,21 +249,20 @@ export default function BookFormModal({ isOpen, book, submitting, serverError, s
             onChange={handleChange}
             onBlur={handleBlur}
             aria-invalid={fieldErrors.isbn ? 'true' : 'false'}
-            aria-describedby={
-              fieldErrors.isbn ? 'book-isbn-hint book-isbn-error' : 'book-isbn-hint'
-            }
+            aria-describedby={fieldErrors.isbn ? 'book-isbn-hint book-isbn-error' : 'book-isbn-hint'}
+            className={inputClass(Boolean(fieldErrors.isbn))}
           />
           {fieldErrors.isbn && (
-            <p id="book-isbn-error" className="field-error">
+            <p id="book-isbn-error" className="m-0 text-xs text-red-700">
               {fieldErrors.isbn}
             </p>
           )}
         </div>
 
-        <div className="field-row">
-          <div className="field">
-            <label htmlFor="book-category">
-              Category <span aria-hidden="true" className="required-mark">*</span>
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+          <div className="flex flex-col gap-1">
+            <label htmlFor="book-category" className="text-sm font-semibold text-ink">
+              Category <span aria-hidden="true" className="text-red-700">*</span>
             </label>
             <input
               ref={(el) => {
@@ -367,30 +273,33 @@ export default function BookFormModal({ isOpen, book, submitting, serverError, s
               type="text"
               required
               maxLength={80}
+              list="book-category-suggestions"
               value={values.category}
               onChange={handleChange}
               onBlur={handleBlur}
               aria-invalid={fieldErrors.category ? 'true' : 'false'}
               aria-describedby={fieldErrors.category ? 'book-category-error' : undefined}
-              list="book-category-suggestions"
+              className={inputClass(Boolean(fieldErrors.category))}
             />
             <datalist id="book-category-suggestions">
               <option value="Computer Science" />
+              <option value="Systems Design" />
               <option value="Fiction" />
-              <option value="History" />
-              <option value="Mathematics" />
               <option value="Non-Fiction" />
-              <option value="Science" />
+              <option value="Mathematics" />
+              <option value="History" />
             </datalist>
             {fieldErrors.category && (
-              <p id="book-category-error" className="field-error">
+              <p id="book-category-error" className="m-0 text-xs text-red-700">
                 {fieldErrors.category}
               </p>
             )}
           </div>
 
-          <div className="field">
-            <label htmlFor="book-published-year">Published Year</label>
+          <div className="flex flex-col gap-1">
+            <label htmlFor="book-published-year" className="text-sm font-semibold text-ink">
+              Published Year
+            </label>
             <input
               ref={(el) => {
                 fieldRefs.current.publishedYear = el;
@@ -408,19 +317,20 @@ export default function BookFormModal({ isOpen, book, submitting, serverError, s
               onBlur={handleBlur}
               aria-invalid={fieldErrors.publishedYear ? 'true' : 'false'}
               aria-describedby={fieldErrors.publishedYear ? 'book-year-error' : undefined}
+              className={inputClass(Boolean(fieldErrors.publishedYear))}
             />
             {fieldErrors.publishedYear && (
-              <p id="book-year-error" className="field-error">
+              <p id="book-year-error" className="m-0 text-xs text-red-700">
                 {fieldErrors.publishedYear}
               </p>
             )}
           </div>
         </div>
 
-        <div className="field-row">
-          <div className="field">
-            <label htmlFor="book-total-copies">
-              Total Copies <span aria-hidden="true" className="required-mark">*</span>
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+          <div className="flex flex-col gap-1">
+            <label htmlFor="book-total-copies" className="text-sm font-semibold text-ink">
+              Total Copies <span aria-hidden="true" className="text-red-700">*</span>
             </label>
             <input
               ref={(el) => {
@@ -439,17 +349,18 @@ export default function BookFormModal({ isOpen, book, submitting, serverError, s
               onBlur={handleBlur}
               aria-invalid={fieldErrors.totalCopies ? 'true' : 'false'}
               aria-describedby={fieldErrors.totalCopies ? 'book-total-copies-error' : undefined}
+              className={inputClass(Boolean(fieldErrors.totalCopies))}
             />
             {fieldErrors.totalCopies && (
-              <p id="book-total-copies-error" className="field-error">
+              <p id="book-total-copies-error" className="m-0 text-xs text-red-700">
                 {fieldErrors.totalCopies}
               </p>
             )}
           </div>
 
-          <div className="field">
-            <label htmlFor="book-copies">
-              Available Copies <span aria-hidden="true" className="required-mark">*</span>
+          <div className="flex flex-col gap-1">
+            <label htmlFor="book-copies" className="text-sm font-semibold text-ink">
+              Available Copies <span aria-hidden="true" className="text-red-700">*</span>
             </label>
             <input
               ref={(el) => {
@@ -468,20 +379,29 @@ export default function BookFormModal({ isOpen, book, submitting, serverError, s
               onBlur={handleBlur}
               aria-invalid={fieldErrors.availableCopies ? 'true' : 'false'}
               aria-describedby={fieldErrors.availableCopies ? 'book-copies-error' : undefined}
+              className={inputClass(Boolean(fieldErrors.availableCopies))}
             />
             {fieldErrors.availableCopies && (
-              <p id="book-copies-error" className="field-error">
+              <p id="book-copies-error" className="m-0 text-xs text-red-700">
                 {fieldErrors.availableCopies}
               </p>
             )}
           </div>
         </div>
 
-        <div className="modal-actions">
-          <button type="button" className="btn btn-secondary" onClick={handleClose}>
+        <div className="-mx-5 -mb-4 flex justify-end gap-2.5 border-t border-hairline bg-subtle px-5 py-3.5">
+          <button
+            type="button"
+            onClick={handleClose}
+            className="min-h-10 rounded-lg border border-hairline-strong bg-surface px-4 py-2 text-sm font-medium text-ink transition hover:bg-parchment"
+          >
             Cancel
           </button>
-          <button type="submit" className="btn btn-primary" disabled={submitting}>
+          <button
+            type="submit"
+            disabled={submitting}
+            className="min-h-10 rounded-lg bg-forest px-4 py-2 text-sm font-medium text-white transition hover:bg-forest-dark disabled:cursor-not-allowed disabled:opacity-60"
+          >
             {submitting ? 'Saving…' : isEditing ? 'Save Changes' : 'Add Book'}
           </button>
         </div>

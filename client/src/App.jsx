@@ -1,23 +1,45 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   checkHealth,
   createBook,
   deleteBook,
   getBooks,
   updateBook,
-} from './api/booksApi.js';
-import BookFormModal from './components/BookFormModal.jsx';
-import BookTable from './components/BookTable.jsx';
+} from './services/bookService.js';
+import {
+  createMember,
+  deleteMember,
+  getMembers,
+  updateMember,
+} from './services/memberService.js';
+import BookForm from './components/BookForm.jsx';
 import ConfirmDialog from './components/ConfirmDialog.jsx';
 import HealthPanel from './components/HealthPanel.jsx';
-import StatsCards from './components/StatsCards.jsx';
+import Navbar from './components/Navbar.jsx';
+import Sidebar from './components/Sidebar.jsx';
 import StatusBanner from './components/StatusBanner.jsx';
+import Books from './pages/Books.jsx';
+import Dashboard from './pages/Dashboard.jsx';
+import Members from './pages/Members.jsx';
 
-const NAV_ITEMS = [
-  { id: 'dashboard', label: 'Dashboard' },
-  { id: 'catalog', label: 'Books Catalog' },
-  { id: 'health', label: 'API Health' },
-];
+const PAGE_META = {
+  dashboard: {
+    title: 'Library Dashboard',
+    subtitle: 'Overview of your catalog, issued copies, members, and backend health.',
+  },
+  books: {
+    title: 'Books Catalog',
+    subtitle: 'Add, search, filter, edit, and remove books via the Express REST API.',
+  },
+  members: {
+    title: 'Members Directory',
+    subtitle: 'Register library members and manage active membership status.',
+  },
+  health: {
+    title: 'System Health',
+    subtitle: 'Inspect the live /api/health response and Vite proxy connectivity.',
+  },
+};
 
 export default function App() {
   const [activeView, setActiveView] = useState('dashboard');
@@ -26,12 +48,19 @@ export default function App() {
   const [healthError, setHealthError] = useState('');
   const [healthLoading, setHealthLoading] = useState(false);
 
+  const [allBooks, setAllBooks] = useState([]);
   const [books, setBooks] = useState([]);
   const [booksLoading, setBooksLoading] = useState(true);
   const [booksError, setBooksError] = useState('');
 
+  const [members, setMembers] = useState([]);
+  const [membersLoading, setMembersLoading] = useState(true);
+  const [membersError, setMembersError] = useState('');
+  const [memberSubmitting, setMemberSubmitting] = useState(false);
+
   const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('all');
 
   const [toast, setToast] = useState(null);
 
@@ -41,7 +70,7 @@ export default function App() {
   const [formError, setFormError] = useState('');
   const [formDetails, setFormDetails] = useState([]);
 
-  const [bookToDelete, setBookToDelete] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
   const showToast = useCallback((type, message) => {
@@ -60,21 +89,22 @@ export default function App() {
       const data = await checkHealth();
       setHealth(data);
       setHealthError('');
-      return data;
     } catch (error) {
       setHealth(null);
       setHealthError(error.message);
-      return null;
     } finally {
       setHealthLoading(false);
     }
   }, []);
 
-  const loadBooks = useCallback(async (search = '') => {
+  const loadBooks = useCallback(async (search = '', category = 'all') => {
     setBooksLoading(true);
     try {
-      const data = await getBooks(search);
-      setBooks(Array.isArray(data?.data) ? data.data : []);
+      const result = await getBooks({ search, category });
+      setBooks(Array.isArray(result?.data) ? result.data : []);
+      if (!search.trim()) {
+        setAllBooks(Array.isArray(result?.allBooks) ? result.allBooks : []);
+      }
       setBooksError('');
     } catch (error) {
       setBooks([]);
@@ -84,41 +114,62 @@ export default function App() {
     }
   }, []);
 
+  const loadMembers = useCallback(async () => {
+    setMembersLoading(true);
+    try {
+      const result = await getMembers();
+      setMembers(Array.isArray(result?.data) ? result.data : []);
+      setMembersError('');
+    } catch (error) {
+      setMembers([]);
+      setMembersError(error.message);
+    } finally {
+      setMembersLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     loadHealth();
-  }, [loadHealth]);
+    loadMembers();
+  }, [loadHealth, loadMembers]);
 
-  // Debounce search input so we don't fire a request on every single keystroke.
+  // Debounce search input so we don't call the backend on every keystroke.
   useEffect(() => {
     const timer = setTimeout(() => {
       setSearchQuery(searchInput);
-    }, 250);
+    }, 200);
     return () => clearTimeout(timer);
   }, [searchInput]);
 
   useEffect(() => {
-    loadBooks(searchQuery);
-  }, [loadBooks, searchQuery]);
+    loadBooks(searchQuery, categoryFilter);
+  }, [loadBooks, searchQuery, categoryFilter]);
+
+  const categories = useMemo(
+    () =>
+      [...new Set(allBooks.map((book) => book.category?.trim()).filter(Boolean))].sort(),
+    [allBooks]
+  );
 
   const handleRefreshAll = async () => {
-    await Promise.all([loadHealth(), loadBooks(searchQuery)]);
+    await Promise.all([loadHealth(), loadBooks(searchQuery, categoryFilter), loadMembers()]);
   };
 
-  const openAddModal = () => {
+  const openAddBook = () => {
     setEditingBook(null);
     setFormError('');
     setFormDetails([]);
     setFormOpen(true);
   };
 
-  const openEditModal = (book) => {
+  const openEditBook = (book) => {
     setEditingBook(book);
     setFormError('');
     setFormDetails([]);
     setFormOpen(true);
   };
 
-  const handleFormSubmit = async (payload) => {
+  const handleBookSubmit = async (payload) => {
     setSubmitting(true);
     setFormError('');
     setFormDetails([]);
@@ -132,7 +183,7 @@ export default function App() {
       }
       setFormOpen(false);
       setEditingBook(null);
-      await loadBooks(searchQuery);
+      await loadBooks(searchQuery, categoryFilter);
     } catch (error) {
       setFormError(error.message);
       setFormDetails(error.details || []);
@@ -141,16 +192,50 @@ export default function App() {
     }
   };
 
-  const handleDeleteConfirm = async (book) => {
-    if (!book) return;
+  const handleAddMember = async (payload) => {
+    setMemberSubmitting(true);
+    try {
+      await createMember(payload);
+      showToast('success', `Registered "${payload.name}".`);
+      await loadMembers();
+      return true;
+    } catch (error) {
+      showToast('error', error.message);
+      return false;
+    } finally {
+      setMemberSubmitting(false);
+    }
+  };
+
+  const handleToggleMemberActive = async (member) => {
+    try {
+      await updateMember(member._id, { isActive: !member.isActive });
+      showToast(
+        'success',
+        `${member.name} is now ${!member.isActive ? 'active' : 'inactive'}.`
+      );
+      await loadMembers();
+    } catch (error) {
+      showToast('error', error.message);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
     setDeleting(true);
     try {
-      await deleteBook(book._id);
-      setBookToDelete(null);
-      showToast('success', `Deleted "${book.title}".`);
-      await loadBooks(searchQuery);
+      if (deleteTarget.type === 'book') {
+        await deleteBook(deleteTarget.item._id);
+        showToast('success', `Deleted "${deleteTarget.item.title}".`);
+        await loadBooks(searchQuery, categoryFilter);
+      } else {
+        await deleteMember(deleteTarget.item._id);
+        showToast('success', `Removed member "${deleteTarget.item.name}".`);
+        await loadMembers();
+      }
+      setDeleteTarget(null);
     } catch (error) {
-      setBookToDelete(null);
+      setDeleteTarget(null);
       showToast('error', error.message);
     } finally {
       setDeleting(false);
@@ -158,93 +243,43 @@ export default function App() {
   };
 
   const isDbReady = Boolean(health?.database?.connected) && !booksError;
+  const membersReady = Boolean(health?.database?.connected) && !membersError;
+  const pageMeta = PAGE_META[activeView] || PAGE_META.dashboard;
 
   return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <div className="brand">
-          <div className="brand-mark" aria-hidden="true">L</div>
-          <div>
-            <p className="brand-name">LibraryMS</p>
-            <p className="brand-sub">Catalog Console</p>
-          </div>
-        </div>
+    <div className="min-h-screen md:grid md:grid-cols-[240px_minmax(0,1fr)]">
+      <Sidebar
+        activeView={activeView}
+        onSelectView={setActiveView}
+        health={health}
+        healthError={healthError}
+      />
 
-        <nav aria-label="Primary navigation" className="nav-list">
-          {NAV_ITEMS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={`nav-link ${activeView === item.id ? 'is-active' : ''}`}
-              aria-current={activeView === item.id ? 'page' : undefined}
-              onClick={() => setActiveView(item.id)}
-            >
-              {item.label}
-            </button>
-          ))}
-        </nav>
-
-        <div className="sidebar-footer">
-          <span
-            className={`status-dot ${
-              healthError
-                ? 'dot-error'
-                : health?.database?.connected
-                  ? 'dot-ok'
-                  : 'dot-warn'
-            }`}
-            aria-hidden="true"
-          />
-          <span>
-            {healthError
-              ? 'API Offline'
-              : health?.database?.connected
-                ? 'MongoDB Connected'
-                : 'MongoDB Disconnected'}
-          </span>
-        </div>
-      </aside>
-
-      <main className="main-content">
-        <header className="page-header">
-          <div>
-            <h1 className="page-title">
-              {activeView === 'dashboard'
-                ? 'Library Dashboard'
-                : activeView === 'catalog'
-                  ? 'Books Catalog'
-                  : 'System Health'}
-            </h1>
-            <p className="page-subtitle">
-              {activeView === 'dashboard'
-                ? 'Overview of your catalog and live backend connection status.'
-                : activeView === 'catalog'
-                  ? 'Add, search, edit, and remove books via the Express REST API.'
-                  : 'Inspect the live /api/health response and Vite proxy connectivity.'}
-            </p>
-          </div>
-          <div className="header-actions">
-            <button type="button" className="btn btn-secondary" onClick={handleRefreshAll}>
-              Refresh
-            </button>
-            <button type="button" className="btn btn-primary" onClick={openAddModal}>
-              + Add Book
-            </button>
-          </div>
-        </header>
+      <main className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        <Navbar
+          title={pageMeta.title}
+          subtitle={pageMeta.subtitle}
+          onRefresh={handleRefreshAll}
+          onPrimaryAction={openAddBook}
+          refreshing={booksLoading || healthLoading || membersLoading}
+        />
 
         {toast && (
           <div
-            className={`toast ${toast.type === 'error' ? 'toast-error' : 'toast-success'}`}
             role="status"
             aria-live="polite"
+            className={`flex items-center justify-between gap-3 rounded-lg border px-4 py-2.5 text-sm ${
+              toast.type === 'error'
+                ? 'border-red-200 bg-red-50 text-red-900'
+                : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+            }`}
           >
             <span>{toast.message}</span>
             <button
               type="button"
-              className="toast-dismiss"
               onClick={() => setToast(null)}
               aria-label="Dismiss notification"
+              className="text-lg leading-none text-current"
             >
               ×
             </button>
@@ -258,108 +293,55 @@ export default function App() {
         />
 
         {activeView === 'dashboard' && (
-          <>
-            <StatsCards
-              books={books}
-              health={health}
-              healthError={healthError}
-              isDbReady={isDbReady}
-            />
-
-            <section className="panel" aria-labelledby="recent-heading">
-              <div className="panel-header">
-                <div>
-                  <h2 id="recent-heading" className="panel-title">Recent Books</h2>
-                  <p className="panel-subtitle">
-                    {isDbReady
-                      ? `Showing ${Math.min(books.length, 5)} of ${books.length} catalog records.`
-                      : 'Catalog records appear automatically once MongoDB is connected.'}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => setActiveView('catalog')}
-                >
-                  View all
-                </button>
-              </div>
-
-              <BookTable
-                caption="Recently added books"
-                books={books.slice(0, 5)}
-                loading={booksLoading}
-                error={booksError}
-                searchTerm=""
-                onEdit={openEditModal}
-                onDelete={setBookToDelete}
-                onAddFirst={openAddModal}
-                onRetry={handleRefreshAll}
-                compact
-              />
-            </section>
-          </>
+          <Dashboard
+            books={books}
+            allBooks={allBooks}
+            membersCount={members.length}
+            isDbReady={isDbReady}
+            membersReady={membersReady}
+            loading={booksLoading}
+            error={booksError}
+            searchValue={searchInput}
+            categoryValue={categoryFilter}
+            categories={categories}
+            onSearchChange={setSearchInput}
+            onCategoryChange={setCategoryFilter}
+            onEditBook={openEditBook}
+            onDeleteBook={(book) => setDeleteTarget({ type: 'book', item: book })}
+            onAddBook={openAddBook}
+            onRetry={handleRefreshAll}
+            onViewAllBooks={() => setActiveView('books')}
+          />
         )}
 
-        {activeView === 'catalog' && (
-          <section className="panel" aria-labelledby="catalog-heading">
-            <div className="panel-header panel-header-wrap">
-              <div>
-                <h2 id="catalog-heading" className="panel-title">All Books</h2>
-                <p className="panel-subtitle">
-                  Search by title or author. Changes are persisted to MongoDB.
-                </p>
-              </div>
+        {activeView === 'books' && (
+          <Books
+            books={books}
+            loading={booksLoading}
+            error={booksError}
+            searchValue={searchInput}
+            categoryValue={categoryFilter}
+            categories={categories}
+            onSearchChange={setSearchInput}
+            onCategoryChange={setCategoryFilter}
+            onEditBook={openEditBook}
+            onDeleteBook={(book) => setDeleteTarget({ type: 'book', item: book })}
+            onAddBook={openAddBook}
+            onRetry={handleRefreshAll}
+          />
+        )}
 
-              <search>
-                <form
-                  className="search-form"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    setSearchQuery(searchInput);
-                  }}
-                >
-                  <label htmlFor="book-search" className="visually-hidden">
-                    Search books by title or author
-                  </label>
-                  <input
-                    id="book-search"
-                    type="search"
-                    value={searchInput}
-                    onChange={(event) => setSearchInput(event.target.value)}
-                    placeholder="Search title or author…"
-                    autoCorrect="off"
-                    autoCapitalize="none"
-                    spellCheck="false"
-                  />
-                  {searchInput && (
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => {
-                        setSearchInput('');
-                        setSearchQuery('');
-                      }}
-                    >
-                      Clear
-                    </button>
-                  )}
-                </form>
-              </search>
-            </div>
-
-            <BookTable
-              caption="Complete library book catalog"
-              books={books}
-              loading={booksLoading}
-              error={booksError}
-              searchTerm={searchQuery}
-              onEdit={openEditModal}
-              onDelete={setBookToDelete}
-              onAddFirst={openAddModal}
-              onRetry={handleRefreshAll}
-            />
-          </section>
+        {activeView === 'members' && (
+          <Members
+            members={members}
+            loading={membersLoading}
+            error={membersError}
+            submitting={memberSubmitting}
+            onAddMember={handleAddMember}
+            onToggleActive={handleToggleMemberActive}
+            onDeleteMember={(member) => setDeleteTarget({ type: 'member', item: member })}
+            onRetry={loadMembers}
+          />
         )}
 
         {activeView === 'health' && (
@@ -372,21 +354,30 @@ export default function App() {
         )}
       </main>
 
-      <BookFormModal
+      <BookForm
         isOpen={formOpen}
         book={editingBook}
         submitting={submitting}
         serverError={formError}
         serverDetails={formDetails}
         onClose={() => setFormOpen(false)}
-        onSubmit={handleFormSubmit}
+        onSubmit={handleBookSubmit}
       />
 
       <ConfirmDialog
-        book={bookToDelete}
+        isOpen={Boolean(deleteTarget)}
+        title={deleteTarget?.type === 'member' ? 'Remove Member?' : 'Delete Book?'}
+        message={
+          deleteTarget?.type === 'member'
+            ? `Remove "${deleteTarget.item.name}" (${deleteTarget.item.email}) from the member directory? This action cannot be undone.`
+            : deleteTarget?.item
+              ? `Remove "${deleteTarget.item.title}" by ${deleteTarget.item.author} from the catalog? This action cannot be undone.`
+              : ''
+        }
+        confirmLabel={deleteTarget?.type === 'member' ? 'Remove Member' : 'Delete Book'}
         deleting={deleting}
-        onCancel={() => setBookToDelete(null)}
-        onConfirm={handleDeleteConfirm}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={handleConfirmDelete}
       />
     </div>
   );

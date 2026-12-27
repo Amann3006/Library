@@ -4,8 +4,8 @@ A clean, modular **Library Management System** initialized with separate **React
 
 ## Technology Stack
 
-- **Frontend (`client/`)**: React 18, Vite 6, plain CSS with responsive container queries and native HTML `<dialog>` / `<search>` elements
-- **Backend (`server/`)**: Node.js (ES Modules), Express 4, Mongoose 8, `cors`, `dotenv`
+- **Frontend (`client/`)**: React 18, Vite 6, Tailwind CSS v4 (`@tailwindcss/vite`), Vitest + React Testing Library
+- **Backend (`server/`)**: Node.js (ES Modules), Express 4, Mongoose 8, `cors`, `dotenv`, Vitest
 - **Database**: MongoDB (local or Atlas)
 - **Dev Orchestration**: `concurrently` (root `package.json`)
 
@@ -17,21 +17,39 @@ Libray/
 │   ├── src/
 │   │   ├── api/
 │   │   │   ├── http.js               # Shared fetch wrapper using VITE_API_BASE_URL
-│   │   │   └── booksApi.js           # Health check & Book CRUD API calls
+│   │   │   └── booksApi.js           # Legacy health/book helper (kept for compatibility)
+│   │   ├── services/
+│   │   │   ├── bookService.js        # Books CRUD, search/category filter & health check
+│   │   │   └── memberService.js      # Members CRUD via /api/members
+│   │   ├── utils/
+│   │   │   └── validateBookForm.js   # Pure strict validator shared by BookForm & tests
 │   │   ├── components/
-│   │   │   ├── BookFormModal.jsx     # Native <dialog> form for add/edit + validation
-│   │   │   ├── BookTable.jsx         # Responsive catalog table with edit/delete actions
+│   │   │   ├── BookCard.jsx          # Reusable card & table-row renderer + availability badge
+│   │   │   ├── BookForm.jsx          # Native <dialog> Add/Edit form with strict validation
+│   │   │   ├── BookTable.jsx         # Responsive table/card-grid wrapper rendering BookCard
 │   │   │   ├── ConfirmDialog.jsx     # Native <dialog> delete confirmation
+│   │   │   ├── DashboardStats.jsx    # Total Books, Available, Issued & Registered Members
 │   │   │   ├── HealthPanel.jsx       # Live /api/health diagnostics panel
-│   │   │   ├── StatsCards.jsx        # Live catalog summary cards
+│   │   │   ├── Loading.jsx           # Reusable spinner/loading state
+│   │   │   ├── Navbar.jsx            # Top page header with Refresh & + Add Book actions
+│   │   │   ├── SearchBar.jsx         # Search input, category filter & Clear button
+│   │   │   ├── Sidebar.jsx           # Navigation sidebar & live MongoDB status dot
 │   │   │   └── StatusBanner.jsx      # API / MongoDB outage alert banner
-│   │   ├── App.jsx                   # Navigation shell & state coordination
-│   │   ├── index.css                 # Application styling
+│   │   ├── pages/
+│   │   │   ├── Dashboard.jsx         # Overview page (stats + search + recent books)
+│   │   │   ├── Books.jsx             # Full catalog page with Table/Cards layout toggle
+│   │   │   └── Members.jsx           # Live /api/members registration & management page
+│   │   ├── tests/
+│   │   │   ├── setup.js              # jest-dom & jsdom <dialog> mocks
+│   │   │   ├── validateBookForm.test.js
+│   │   │   └── dashboard.components.test.jsx
+│   │   ├── App.jsx                   # Owns shared state & passes props/callbacks down
+│   │   ├── index.css                 # Tailwind CSS v4 (@import "tailwindcss") & theme tokens
 │   │   └── main.jsx                  # React entry point
 │   ├── .env.example                  # Client env template
 │   ├── index.html
 │   ├── package.json
-│   └── vite.config.js                # Dev server & /api proxy configuration
+│   └── vite.config.js                # @tailwindcss/vite, /api proxy & Vitest jsdom config
 │
 ├── server/
 │   ├── src/
@@ -189,16 +207,47 @@ Base path: `/api` (accessible directly on `http://localhost:5000/api` or through
 - **Virtuals vs. Database Fields**: Actual schema fields are persisted to MongoDB documents. Virtual properties (`availabilityStatus`, `membershipStatus`) are **computed dynamically at read/serialization time** and are never stored in MongoDB — avoiding stale derived state and duplicate storage. (Controllers return hydrated Mongoose documents rather than `.lean()` objects so virtuals serialize into JSON responses.)
 - **Unique Indexes vs. Validators**: Mongoose's `unique: true` is **not** a normal schema validator — it tells MongoDB to build a unique index (`{ isbn: 1 }`, `{ email: 1 }`). Duplicate inserts throw MongoDB error code `11000`, which `errorHandler.js` maps to `409 Conflict`. Both indexes are initialized via `Promise.all([Book.init(), Member.init()])` before the server begins accepting requests.
 
-### Running Automated Edge-Case Tests (Vitest)
+### Running Automated Tests (Backend & Frontend)
 
 ```bash
-npm test
-# or directly inside server/:
-npm --prefix server run test
-npm --prefix server run test:watch
+npm test              # Runs both server (31 tests) and client (12 tests) Vitest suites
+npm run test:server   # Backend Mongoose schema, edge-case & API integration tests
+npm run test:client   # Frontend React Testing Library & BookForm validation edge-case tests
 ```
 
-Tests run against an isolated database (`library_management_day6_test`, dropped automatically in `afterAll`) and cover empty/missing inputs, very large inputs, wrong-type inputs, duplicate ISBN/email conflicts, `totalCopies = 0`, `availableCopies > totalCopies`, invalid email/enum values, virtual serialization, non-persistence of virtuals, and HTTP integration checks.
+## Frontend Architecture & Component Hierarchy (Day 6)
+
+```text
+App (owns books, allBooks, members, health, search, category, modals & toast via useState)
+ ├── Sidebar        (activeView, onSelectView, health, healthError)
+ ├── Navbar         (title, subtitle, onRefresh, onPrimaryAction, refreshing)
+ ├── StatusBanner   (health, healthError, onRefresh)
+ ├── Dashboard      (DashboardStats + SearchBar + recent BookTable -> BookCard)
+ ├── Books          (SearchBar + category filter + Table/Cards toggle + BookTable -> BookCard)
+ ├── Members        (register form + live /api/members table + toggle active & delete)
+ ├── HealthPanel    (live /api/health JSON & uptime diagnostics)
+ ├── BookForm       (native <dialog> Add/Edit modal using validateBookForm.js)
+ └── ConfirmDialog  (native <dialog> delete confirmation for books and members)
+```
+
+### Props & State Flow
+
+- State lives in `App.jsx` (`useState`) as the single source of truth — no Redux or external state library needed.
+- Data flows **down** via props (`books`, `members`, `health`, `searchValue`, `categoryValue`).
+- User actions flow **up** via callback props (`onSearchChange`, `onCategoryChange`, `onEditBook`, `onDeleteBook`, `onSubmit`, `onToggleActive`).
+- `DashboardStats` derives **Total Books**, **Available Copies**, **Issued Books** (`max(0, totalCopies - availableCopies)`), and **Registered Members** (`members.length` from `/api/members`) directly from live API data.
+- `BookCard` is reused in both table rows (`variant="row"`) and mobile/grid cards (`variant="card"`), displaying the Mongoose `availabilityStatus` virtual (`Available`, `Partially Available`, `Out of Stock`).
+
+### Tailwind CSS v4 Setup
+
+- Configured natively via `@tailwindcss/vite` in `client/vite.config.js` and `@import "tailwindcss";` in `client/src/index.css` — no separate `tailwind.config.js` or PostCSS config required.
+- Custom `@theme` tokens preserve the warm library palette (`parchment`, `surface`, `subtle`, `hairline`, `ink`, `forest`, `forest-tint`).
+
+### Frontend Input Validation & Error States
+
+- `client/src/utils/validateBookForm.js` enforces strict types, required fields, max lengths, ISBN-10/ISBN-13 format, non-negative integer `availableCopies`, `totalCopies >= 1`, `availableCopies <= totalCopies`, and optional `publishedYear` bounds. Backend validation remains the final source of truth.
+- `BookForm` validates on `blur` and `submit`, clears field errors as the user fixes them, focuses the first invalid input, and maps backend `details` (such as duplicate ISBN `409`) back onto the relevant field.
+- Every view handles **loading** (`Loading.jsx`), **empty**, **error** (with retry button), **success/error toast**, and **delete confirmation** (`ConfirmDialog.jsx`) gracefully.
 
 ### Example Book Payload
 

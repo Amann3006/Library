@@ -1,99 +1,73 @@
 import { useEffect, useId, useRef } from 'react';
 
-export default function ConfirmDialog({ book, deleting, onCancel, onConfirm }) {
+export default function ConfirmDialog({
+  isOpen,
+  title = 'Confirm Delete',
+  message = 'Are you sure you want to delete this item?',
+  confirmLabel = 'Delete',
+  deleting = false,
+  onCancel,
+  onConfirm,
+}) {
   const dialogRef = useRef(null);
   const cancelBtnRef = useRef(null);
   const titleId = useId();
-  const isOpen = Boolean(book);
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
 
     if (isOpen) {
-      if (!dialog.open) {
+      if (!dialog.open && typeof dialog.showModal === 'function') {
         dialog.showModal();
       }
-      // Put initial focus on the safe action in a destructive confirmation.
       cancelBtnRef.current?.focus();
-    } else if (dialog.open) {
+    } else if (dialog.open && typeof dialog.close === 'function') {
       dialog.returnValue = '';
       dialog.close();
     }
   }, [isOpen]);
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog || 'closedBy' in HTMLDialogElement.prototype) return;
-
-    let pressedOutside = false;
-    const isOutside = (event) => {
-      const rect = dialog.getBoundingClientRect();
-      return (
-        event.clientX < rect.left ||
-        event.clientX > rect.right ||
-        event.clientY < rect.top ||
-        event.clientY > rect.bottom
-      );
-    };
-
-    const onPointerDown = (event) => {
-      pressedOutside = isOutside(event);
-    };
-    const onPointerUp = (event) => {
-      if (pressedOutside && isOutside(event)) {
-        dialog.close();
-      }
-    };
-
-    dialog.addEventListener('pointerdown', onPointerDown);
-    dialog.addEventListener('pointerup', onPointerUp);
-    return () => {
-      dialog.removeEventListener('pointerdown', onPointerDown);
-      dialog.removeEventListener('pointerup', onPointerUp);
-    };
-  }, []);
-
   const handleClose = () => {
     if (dialogRef.current) {
       dialogRef.current.returnValue = '';
     }
-    onCancel();
+    onCancel?.();
   };
 
   return (
     <dialog
       ref={dialogRef}
-      className="modal-dialog modal-dialog-sm"
       aria-labelledby={titleId}
       onClose={handleClose}
       closedby="any"
+      className="m-auto w-[min(420px,calc(100vw-2rem))] rounded-xl border border-hairline bg-surface p-0 text-ink shadow-2xl"
     >
-      <div className="modal-header">
-        <h1 id={titleId} className="modal-title">Delete Book?</h1>
+      <div className="border-b border-hairline px-5 py-4">
+        <h1 id={titleId} className="m-0 font-serif text-xl font-bold text-ink">
+          {title}
+        </h1>
       </div>
-      <div className="modal-body">
-        <p>
-          Remove <strong>{book?.title}</strong> by {book?.author} from the catalog? This action cannot be undone.
-        </p>
+      <div className="px-5 py-4 text-sm text-ink-muted">
+        <p className="m-0">{message}</p>
       </div>
-      <div className="modal-actions">
+      <div className="flex justify-end gap-2.5 border-t border-hairline bg-subtle px-5 py-3.5">
         <button
           ref={cancelBtnRef}
           type="button"
-          className="btn btn-secondary"
           onClick={handleClose}
           disabled={deleting}
+          className="min-h-10 rounded-lg border border-hairline-strong bg-surface px-4 py-2 text-sm font-medium text-ink transition hover:bg-parchment disabled:opacity-60"
         >
           Cancel
         </button>
         <button
           type="button"
-          className="btn btn-danger"
-          onClick={() => onConfirm(book)}
+          onClick={onConfirm}
           disabled={deleting}
+          className="min-h-10 rounded-lg bg-red-700 px-4 py-2 text-sm font-medium text-white transition hover:bg-red-800 disabled:opacity-60"
         >
-          {deleting ? 'Deleting…' : 'Delete Book'}
+          {deleting ? 'Deleting…' : confirmLabel}
         </button>
       </div>
     </dialog>

@@ -1,49 +1,64 @@
+import BookCard from './BookCard.jsx';
+import Loading from './Loading.jsx';
+
 export default function BookTable({
-  caption,
-  books,
-  loading,
-  error,
-  searchTerm,
+  caption = 'Library book catalog',
+  books = [],
+  loading = false,
+  error = '',
+  searchTerm = '',
+  categoryFilter = 'all',
+  viewMode = 'table',
   onEdit,
   onDelete,
   onAddFirst,
   onRetry,
-  compact = false,
 }) {
   if (loading) {
     return (
-      <div className="state-box" role="status" aria-live="polite">
-        <p className="state-title">Loading books…</p>
-        <p className="state-desc">Fetching catalog data through the Vite /api proxy.</p>
-      </div>
+      <Loading
+        title="Loading books…"
+        description="Fetching catalog data through the Vite /api proxy."
+      />
     );
   }
 
   if (error) {
     return (
-      <div className="state-box state-box-error" role="alert">
-        <p className="state-title">Could not load books</p>
-        <p className="state-desc">{error}</p>
-        <button type="button" className="btn btn-secondary btn-sm" onClick={onRetry}>
-          Try again
-        </button>
+      <div className="flex flex-col items-center gap-2 px-6 py-10 text-center" role="alert">
+        <p className="m-0 text-sm font-semibold text-red-800">Could not load books</p>
+        <p className="m-0 max-w-md text-xs text-ink-muted">{error}</p>
+        {onRetry && (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="mt-2 rounded-lg border border-hairline-strong bg-surface px-3.5 py-2 text-xs font-medium text-ink transition hover:bg-subtle"
+          >
+            Try again
+          </button>
+        )}
       </div>
     );
   }
 
   if (books.length === 0) {
+    const isFiltered = Boolean(searchTerm.trim()) || (categoryFilter && categoryFilter !== 'all');
     return (
-      <div className="state-box">
-        <p className="state-title">
-          {searchTerm.trim() ? 'No matching books found' : 'Your catalog is empty'}
+      <div className="flex flex-col items-center gap-2 px-6 py-10 text-center">
+        <p className="m-0 text-sm font-semibold text-ink">
+          {isFiltered ? 'No matching books found' : 'No books in the catalog yet'}
         </p>
-        <p className="state-desc">
-          {searchTerm.trim()
-            ? `No titles or authors matched "${searchTerm.trim()}". Try another search term.`
+        <p className="m-0 max-w-md text-xs text-ink-muted">
+          {isFiltered
+            ? 'Try adjusting your search query or category filter.'
             : 'Add your first book to start managing the library collection.'}
         </p>
-        {!searchTerm.trim() && (
-          <button type="button" className="btn btn-primary btn-sm" onClick={onAddFirst}>
+        {!isFiltered && onAddFirst && (
+          <button
+            type="button"
+            onClick={onAddFirst}
+            className="mt-2 rounded-lg bg-forest px-3.5 py-2 text-xs font-medium text-white transition hover:bg-forest-dark"
+          >
             Add first book
           </button>
         )}
@@ -51,68 +66,70 @@ export default function BookTable({
     );
   }
 
+  if (viewMode === 'cards') {
+    return (
+      <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 lg:grid-cols-3">
+        {books.map((book) => (
+          <BookCard
+            key={book._id || book.isbn}
+            book={book}
+            variant="card"
+            onEdit={onEdit}
+            onDelete={onDelete}
+          />
+        ))}
+      </div>
+    );
+  }
+
   return (
-    <div
-      tabIndex={0}
-      role="region"
-      aria-labelledby={compact ? 'recent-books-caption' : 'catalog-books-caption'}
-      className="table-wrapper"
-    >
-      <table className="books-table">
-        <caption
-          id={compact ? 'recent-books-caption' : 'catalog-books-caption'}
-          className="visually-hidden"
-        >
-          {caption}
-        </caption>
-        <thead>
-          <tr>
-            <th scope="col">Title</th>
-            <th scope="col">Author</th>
-            <th scope="col">ISBN</th>
-            <th scope="col">Category</th>
-            <th scope="col" className="num-col">Copies</th>
-            <th scope="col" className="actions-col">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {books.map((book) => (
-            <tr key={book._id}>
-              <th scope="row" className="title-cell">{book.title}</th>
-              <td data-label="Author">{book.author}</td>
-              <td data-label="ISBN" className="mono-cell">{book.isbn}</td>
-              <td data-label="Category">
-                <span className="category-pill">{book.category}</span>
-              </td>
-              <td data-label="Copies" className="num-col">
-                <span className={book.availableCopies === 0 ? 'copies-empty' : 'copies-ok'}>
-                  {book.availableCopies}
-                </span>
-              </td>
-              <td data-label="Actions" className="actions-col">
-                <div className="row-actions">
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => onEdit(book)}
-                    aria-label={`Edit ${book.title}`}
-                  >
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-danger-ghost btn-sm"
-                    onClick={() => onDelete(book)}
-                    aria-label={`Delete ${book.title}`}
-                  >
-                    Delete
-                  </button>
-                </div>
-              </td>
+    <>
+      {/* Mobile stacked card view */}
+      <div className="grid grid-cols-1 gap-3 p-4 md:hidden">
+        {books.map((book) => (
+          <BookCard
+            key={book._id || book.isbn}
+            book={book}
+            variant="card"
+            onEdit={onEdit}
+            onDelete={onDelete}
+          />
+        ))}
+      </div>
+
+      {/* Desktop semantic table view */}
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label={caption}
+        className="hidden overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest md:block"
+      >
+        <table className="w-full border-collapse text-left">
+          <caption className="visually-hidden">{caption}</caption>
+          <thead className="border-b border-hairline bg-subtle text-[11px] font-semibold tracking-wider text-ink-muted uppercase">
+            <tr>
+              <th scope="col" className="px-4 py-3 text-left">Title</th>
+              <th scope="col" className="px-4 py-3 text-left">Author</th>
+              <th scope="col" className="px-4 py-3 text-left">ISBN</th>
+              <th scope="col" className="px-4 py-3 text-left">Category</th>
+              <th scope="col" className="px-4 py-3 text-right">Copies</th>
+              <th scope="col" className="px-4 py-3 text-left">Status</th>
+              <th scope="col" className="px-4 py-3 text-right">Actions</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {books.map((book) => (
+              <BookCard
+                key={book._id || book.isbn}
+                book={book}
+                variant="row"
+                onEdit={onEdit}
+                onDelete={onDelete}
+              />
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
