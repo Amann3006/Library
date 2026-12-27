@@ -12,6 +12,7 @@ export default function Members({
   onToggleActive,
   onDeleteMember,
   onRetry,
+  canDelete = true,
 }) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -207,13 +208,15 @@ export default function Members({
                           >
                             {member.isActive ? 'Deactivate' : 'Activate'}
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => onDeleteMember?.(member)}
-                            className="rounded-md px-2.5 py-1.5 text-xs font-medium text-red-700 transition hover:bg-red-100"
-                          >
-                            Delete
-                          </button>
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => onDeleteMember?.(member)}
+                              className="rounded-md px-2.5 py-1.5 text-xs font-medium text-red-700 transition hover:bg-red-100"
+                            >
+                              Delete
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

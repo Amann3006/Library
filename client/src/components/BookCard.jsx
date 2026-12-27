@@ -16,7 +16,14 @@ export function getAvailabilityMeta(book) {
   return { status, badgeClass: 'bg-emerald-100 text-emerald-800', countClass: 'text-emerald-800' };
 }
 
-export default function BookCard({ book, onEdit, onDelete, variant = 'card' }) {
+export default function BookCard({
+  book,
+  onEdit,
+  onDelete,
+  variant = 'card',
+  canEdit = true,
+  canDelete = true,
+}) {
   const { status, badgeClass, countClass } = getAvailabilityMeta(book);
   const copiesLabel =
     typeof book.totalCopies === 'number'
@@ -51,22 +58,29 @@ export default function BookCard({ book, onEdit, onDelete, variant = 'card' }) {
         </td>
         <td className="px-4 py-3 text-right whitespace-nowrap">
           <div className="inline-flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => onEdit?.(book)}
-              aria-label={`Edit ${book.title}`}
-              className="rounded-md px-2.5 py-1.5 text-xs font-medium text-forest transition hover:bg-forest-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest"
-            >
-              Edit
-            </button>
-            <button
-              type="button"
-              onClick={() => onDelete?.(book)}
-              aria-label={`Delete ${book.title}`}
-              className="rounded-md px-2.5 py-1.5 text-xs font-medium text-red-700 transition hover:bg-red-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700"
-            >
-              Delete
-            </button>
+            {canEdit && (
+              <button
+                type="button"
+                onClick={() => onEdit?.(book)}
+                aria-label={`Edit ${book.title}`}
+                className="rounded-md px-2.5 py-1.5 text-xs font-medium text-forest transition hover:bg-forest-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest"
+              >
+                Edit
+              </button>
+            )}
+            {canDelete && (
+              <button
+                type="button"
+                onClick={() => onDelete?.(book)}
+                aria-label={`Delete ${book.title}`}
+                className="rounded-md px-2.5 py-1.5 text-xs font-medium text-red-700 transition hover:bg-red-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700"
+              >
+                Delete
+              </button>
+            )}
+            {!canEdit && !canDelete && (
+              <span className="text-xs text-ink-muted">View only</span>
+            )}
           </div>
         </td>
       </tr>
@@ -110,24 +124,30 @@ export default function BookCard({ book, onEdit, onDelete, variant = 'card' }) {
         </dl>
       </div>
 
-      <div className="flex items-center justify-end gap-2 border-t border-hairline pt-3">
-        <button
-          type="button"
-          onClick={() => onEdit?.(book)}
-          aria-label={`Edit ${book.title}`}
-          className="rounded-lg border border-hairline-strong px-3 py-1.5 text-xs font-medium text-forest transition hover:bg-forest-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest"
-        >
-          Edit
-        </button>
-        <button
-          type="button"
-          onClick={() => onDelete?.(book)}
-          aria-label={`Delete ${book.title}`}
-          className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-700 transition hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700"
-        >
-          Delete
-        </button>
-      </div>
+      {(canEdit || canDelete) && (
+        <div className="flex items-center justify-end gap-2 border-t border-hairline pt-3">
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => onEdit?.(book)}
+              aria-label={`Edit ${book.title}`}
+              className="rounded-lg border border-hairline-strong px-3 py-1.5 text-xs font-medium text-forest transition hover:bg-forest-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest"
+            >
+              Edit
+            </button>
+          )}
+          {canDelete && (
+            <button
+              type="button"
+              onClick={() => onDelete?.(book)}
+              aria-label={`Delete ${book.title}`}
+              className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-700 transition hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700"
+            >
+              Delete
+            </button>
+          )}
+        </div>
+      )}
     </article>
   );
 }

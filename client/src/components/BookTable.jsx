@@ -9,6 +9,8 @@ export default function BookTable({
   searchTerm = '',
   categoryFilter = 'all',
   viewMode = 'table',
+  canEdit = true,
+  canDelete = true,
   onEdit,
   onDelete,
   onAddFirst,
@@ -74,6 +76,8 @@ export default function BookTable({
             key={book._id || book.isbn}
             book={book}
             variant="card"
+            canEdit={canEdit}
+            canDelete={canDelete}
             onEdit={onEdit}
             onDelete={onDelete}
           />
@@ -91,6 +95,8 @@ export default function BookTable({
             key={book._id || book.isbn}
             book={book}
             variant="card"
+            canEdit={canEdit}
+            canDelete={canDelete}
             onEdit={onEdit}
             onDelete={onDelete}
           />
@@ -123,6 +129,8 @@ export default function BookTable({
                 key={book._id || book.isbn}
                 book={book}
                 variant="row"
+                canEdit={canEdit}
+                canDelete={canDelete}
                 onEdit={onEdit}
                 onDelete={onDelete}
               />

@@ -15,6 +15,8 @@ export default function Books({
   onDeleteBook,
   onAddBook,
   onRetry,
+  canEdit = true,
+  canDelete = true,
 }) {
   const [viewMode, setViewMode] = useState('table');
 
@@ -85,8 +87,10 @@ export default function Books({
         viewMode={viewMode}
         onEdit={onEditBook}
         onDelete={onDeleteBook}
-        onAddFirst={onAddBook}
+        onAddFirst={canEdit ? onAddBook : undefined}
         onRetry={onRetry}
+        canEdit={canEdit}
+        canDelete={canDelete}
       />
     </section>
   );

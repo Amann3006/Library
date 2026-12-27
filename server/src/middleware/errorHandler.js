@@ -34,6 +34,14 @@ const normalizeError = (err) => {
     return new AppError('Validation failed. Please check the provided fields.', 400, details);
   }
 
+  // JWT authentication errors
+  if (err.name === 'TokenExpiredError') {
+    return new AppError('Your session has expired. Please log in again.', 401);
+  }
+  if (err.name === 'JsonWebTokenError' || err.name === 'NotBeforeError') {
+    return new AppError('Invalid authentication token. Please log in again.', 401);
+  }
+
   // MongoDB duplicate key error (e.g. duplicate ISBN or email)
   if (err.code === 11000) {
     const duplicateFields = Object.keys(err.keyValue || err.keyPattern || {});

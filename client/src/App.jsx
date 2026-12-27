@@ -12,15 +12,19 @@ import {
   getMembers,
   updateMember,
 } from './services/memberService.js';
+import { useAuth } from './context/AuthContext.jsx';
 import BookForm from './components/BookForm.jsx';
 import ConfirmDialog from './components/ConfirmDialog.jsx';
 import HealthPanel from './components/HealthPanel.jsx';
 import Navbar from './components/Navbar.jsx';
+import ProtectedRoute from './components/ProtectedRoute.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import StatusBanner from './components/StatusBanner.jsx';
 import Books from './pages/Books.jsx';
 import Dashboard from './pages/Dashboard.jsx';
+import Login from './pages/Login.jsx';
 import Members from './pages/Members.jsx';
+import Signup from './pages/Signup.jsx';
 
 const PAGE_META = {
   dashboard: {
@@ -41,7 +45,12 @@ const PAGE_META = {
   },
 };
 
-export default function App() {
+function LibraryConsole() {
+  const { user, logout } = useAuth();
+  const canEditBooks = user?.role === 'admin' || user?.role === 'librarian';
+  const canDelete = user?.role === 'admin';
+  const canManageMembers = canEditBooks;
+
   const [activeView, setActiveView] = useState('dashboard');
 
   const [health, setHealth] = useState(null);
@@ -54,7 +63,7 @@ export default function App() {
   const [booksError, setBooksError] = useState('');
 
   const [members, setMembers] = useState([]);
-  const [membersLoading, setMembersLoading] = useState(true);
+  const [membersLoading, setMembersLoading] = useState(false);
   const [membersError, setMembersError] = useState('');
   const [memberSubmitting, setMemberSubmitting] = useState(false);
 
@@ -115,6 +124,12 @@ export default function App() {
   }, []);
 
   const loadMembers = useCallback(async () => {
+    if (!canManageMembers) {
+      setMembers([]);
+      setMembersError('');
+      setMembersLoading(false);
+      return;
+    }
     setMembersLoading(true);
     try {
       const result = await getMembers();
@@ -126,7 +141,7 @@ export default function App() {
     } finally {
       setMembersLoading(false);
     }
-  }, []);
+  }, [canManageMembers]);
 
   useEffect(() => {
     loadHealth();
@@ -242,8 +257,12 @@ export default function App() {
     }
   };
 
+  const handleLogout = async () => {
+    await logout();
+  };
+
   const isDbReady = Boolean(health?.database?.connected) && !booksError;
-  const membersReady = Boolean(health?.database?.connected) && !membersError;
+  const membersReady = canManageMembers && Boolean(health?.database?.connected) && !membersError;
   const pageMeta = PAGE_META[activeView] || PAGE_META.dashboard;
 
   return (
@@ -253,6 +272,8 @@ export default function App() {
         onSelectView={setActiveView}
         health={health}
         healthError={healthError}
+        user={user}
+        onLogout={handleLogout}
       />
 
       <main className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
@@ -260,7 +281,7 @@ export default function App() {
           title={pageMeta.title}
           subtitle={pageMeta.subtitle}
           onRefresh={handleRefreshAll}
-          onPrimaryAction={openAddBook}
+          onPrimaryAction={canEditBooks ? openAddBook : undefined}
           refreshing={booksLoading || healthLoading || membersLoading}
         />
 
@@ -304,6 +325,8 @@ export default function App() {
             searchValue={searchInput}
             categoryValue={categoryFilter}
             categories={categories}
+            canEdit={canEditBooks}
+            canDelete={canDelete}
             onSearchChange={setSearchInput}
             onCategoryChange={setCategoryFilter}
             onEditBook={openEditBook}
@@ -322,6 +345,8 @@ export default function App() {
             searchValue={searchInput}
             categoryValue={categoryFilter}
             categories={categories}
+            canEdit={canEditBooks}
+            canDelete={canDelete}
             onSearchChange={setSearchInput}
             onCategoryChange={setCategoryFilter}
             onEditBook={openEditBook}
@@ -332,16 +357,19 @@ export default function App() {
         )}
 
         {activeView === 'members' && (
-          <Members
-            members={members}
-            loading={membersLoading}
-            error={membersError}
-            submitting={memberSubmitting}
-            onAddMember={handleAddMember}
-            onToggleActive={handleToggleMemberActive}
-            onDeleteMember={(member) => setDeleteTarget({ type: 'member', item: member })}
-            onRetry={loadMembers}
-          />
+          <ProtectedRoute allowedRoles={['admin', 'librarian']}>
+            <Members
+              members={members}
+              loading={membersLoading}
+              error={membersError}
+              submitting={memberSubmitting}
+              canDelete={canDelete}
+              onAddMember={handleAddMember}
+              onToggleActive={handleToggleMemberActive}
+              onDeleteMember={(member) => setDeleteTarget({ type: 'member', item: member })}
+              onRetry={loadMembers}
+            />
+          </ProtectedRoute>
         )}
 
         {activeView === 'health' && (
@@ -354,31 +382,67 @@ export default function App() {
         )}
       </main>
 
-      <BookForm
-        isOpen={formOpen}
-        book={editingBook}
-        submitting={submitting}
-        serverError={formError}
-        serverDetails={formDetails}
-        onClose={() => setFormOpen(false)}
-        onSubmit={handleBookSubmit}
-      />
+      {canEditBooks && (
+        <BookForm
+          isOpen={formOpen}
+          book={editingBook}
+          submitting={submitting}
+          serverError={formError}
+          serverDetails={formDetails}
+          onClose={() => setFormOpen(false)}
+          onSubmit={handleBookSubmit}
+        />
+      )}
 
-      <ConfirmDialog
-        isOpen={Boolean(deleteTarget)}
-        title={deleteTarget?.type === 'member' ? 'Remove Member?' : 'Delete Book?'}
-        message={
-          deleteTarget?.type === 'member'
-            ? `Remove "${deleteTarget.item.name}" (${deleteTarget.item.email}) from the member directory? This action cannot be undone.`
-            : deleteTarget?.item
-              ? `Remove "${deleteTarget.item.title}" by ${deleteTarget.item.author} from the catalog? This action cannot be undone.`
-              : ''
-        }
-        confirmLabel={deleteTarget?.type === 'member' ? 'Remove Member' : 'Delete Book'}
-        deleting={deleting}
-        onCancel={() => setDeleteTarget(null)}
-        onConfirm={handleConfirmDelete}
-      />
+      {canDelete && (
+        <ConfirmDialog
+          isOpen={Boolean(deleteTarget)}
+          title={deleteTarget?.type === 'member' ? 'Remove Member?' : 'Delete Book?'}
+          message={
+            deleteTarget?.type === 'member'
+              ? `Remove "${deleteTarget.item.name}" (${deleteTarget.item.email}) from the member directory? This action cannot be undone.`
+              : deleteTarget?.item
+                ? `Remove "${deleteTarget.item.title}" by ${deleteTarget.item.author} from the catalog? This action cannot be undone.`
+                : ''
+          }
+          confirmLabel={deleteTarget?.type === 'member' ? 'Remove Member' : 'Delete Book'}
+          deleting={deleting}
+          onCancel={() => setDeleteTarget(null)}
+          onConfirm={handleConfirmDelete}
+        />
+      )}
     </div>
+  );
+}
+
+export default function App() {
+  const { isAuthenticated, loading } = useAuth();
+  const [authView, setAuthView] = useState(() =>
+    typeof window !== 'undefined' && window.location.pathname === '/signup' ? 'signup' : 'login'
+  );
+
+  useEffect(() => {
+    if (loading || typeof window === 'undefined') return;
+    if (!isAuthenticated) {
+      const targetPath = authView === 'signup' ? '/signup' : '/login';
+      if (window.location.pathname !== targetPath) {
+        window.history.replaceState(null, '', targetPath);
+      }
+    } else if (window.location.pathname === '/login' || window.location.pathname === '/signup') {
+      window.history.replaceState(null, '', '/');
+    }
+  }, [isAuthenticated, loading, authView]);
+
+  const authFallback =
+    authView === 'signup' ? (
+      <Signup onSwitchToLogin={() => setAuthView('login')} />
+    ) : (
+      <Login onSwitchToSignup={() => setAuthView('signup')} />
+    );
+
+  return (
+    <ProtectedRoute fallback={authFallback}>
+      <LibraryConsole />
+    </ProtectedRoute>
   );
 }

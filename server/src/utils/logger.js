@@ -5,7 +5,7 @@ const LOG_LEVELS = {
   http: 3,
 };
 
-const SENSITIVE_KEY_PATTERN = /(password|passwd|secret|token|authorization|cookie|mongodb_uri|api[-_]?key)/i;
+const SENSITIVE_KEY_PATTERN = /(password|passwd|secret|token|authorization|cookie|mongodb_uri|api[-_]?key|jwt)/i;
 const URI_CREDENTIALS_PATTERN = /(mongodb(?:\+srv)?:\/\/)([^:/@\s]+):([^@\s]+)@/gi;
 
 const isProduction = () => process.env.NODE_ENV === 'production';

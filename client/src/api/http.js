@@ -25,6 +25,7 @@ export async function apiRequest(path, options = {}) {
   try {
     response = await fetch(url, {
       ...options,
+      credentials: 'include', // Always send/receive HTTP-only auth cookies.
       headers,
     });
   } catch {

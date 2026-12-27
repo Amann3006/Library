@@ -5,7 +5,7 @@ A clean, modular **Library Management System** initialized with separate **React
 ## Technology Stack
 
 - **Frontend (`client/`)**: React 18, Vite 6, Tailwind CSS v4 (`@tailwindcss/vite`), Vitest + React Testing Library
-- **Backend (`server/`)**: Node.js (ES Modules), Express 4, Mongoose 8, `cors`, `dotenv`, Vitest
+- **Backend (`server/`)**: Node.js (ES Modules), Express 4, Mongoose 8, `bcryptjs`, `jsonwebtoken`, `cookie-parser`, `helmet`, `express-rate-limit`, `cors`, `dotenv`, Vitest
 - **Database**: MongoDB (local or Atlas)
 - **Dev Orchestration**: `concurrently` (root `package.json`)
 
@@ -126,7 +126,13 @@ cp client/.env.example client/.env
 | `NODE_ENV` | `development` | Set to `production` to hide stack traces and internal error details |
 | `LOG_LEVEL` | `http` | Log verbosity: `error`, `warn`, `info`, or `http` |
 | `MONGODB_URI` | `mongodb://127.0.0.1:27017/library_management_day5` | MongoDB connection string (local or Atlas) |
-| `CLIENT_ORIGIN` | `http://localhost:5173` | Allowed CORS origin(s), comma-separated |
+| `JWT_SECRET` | *(required, >= 16 chars)* | Long random secret used to sign/verify JWTs (never commit!) |
+| `JWT_EXPIRES_IN` | `1d` | JWT & cookie lifetime (`s`, `m`, `h`, or `d`) |
+| `AUTH_COOKIE_NAME` | `library_auth_token` | Name of the HTTP-only auth cookie |
+| `CLIENT_URL` | `http://localhost:5173` | Allowed credentialed CORS origin(s), comma-separated (falls back to `CLIENT_ORIGIN`) |
+| `CROSS_ORIGIN_COOKIES` | `false` | Set `true` in cross-origin HTTPS production deploys (`SameSite=None; Secure`) |
+| `AUTH_RATE_LIMIT_WINDOW_MS` | `900000` | Rate-limit window for login/signup (default 15 minutes) |
+| `AUTH_RATE_LIMIT_MAX` | `25` | Max login/signup requests per IP per window |
 
 ### Client (`client/.env`)
 
@@ -159,17 +165,43 @@ Base path: `/api` (accessible directly on `http://localhost:5000/api` or through
 
 | Method | Endpoint | Description | Success | Common Errors |
 | --- | --- | --- | --- | --- |
-| `GET` | `/api/health` | Server uptime & live MongoDB connection state | `200` (`status: "ok"` or `"degraded"`) | — |
-| `GET` | `/api/books` | List all books (optional `?search=` matches `title` or `author`) | `200` | `503` |
-| `GET` | `/api/books/:id` | Get a single book by MongoDB ObjectId | `200` | `400`, `404`, `503` |
-| `POST` | `/api/books` | Create a new book | `201` | `400`, `409` (duplicate ISBN), `503` |
-| `PUT` | `/api/books/:id` | Update one or more fields of a book | `200` | `400`, `404`, `409`, `503` |
-| `DELETE` | `/api/books/:id` | Delete a book by ID | `200` | `400`, `404`, `503` |
-| `GET` | `/api/members` | List all members (optional `?search=` & `?membershipType=`) | `200` | `503` |
-| `GET` | `/api/members/:id` | Get a single member by MongoDB ObjectId | `200` | `400`, `404`, `503` |
-| `POST` | `/api/members` | Register a new member | `201` | `400`, `409` (duplicate email), `503` |
-| `PUT` | `/api/members/:id` | Update one or more fields of a member | `200` | `400`, `404`, `409`, `503` |
-| `DELETE` | `/api/members/:id` | Delete a member by ID | `200` | `400`, `404`, `503` |
+| `GET` | `/api/health` | Server uptime & live MongoDB connection state (public) | `200` (`ok` / `degraded`) | — |
+| `POST` | `/api/auth/signup` | Register user (`role: "member"`), set HTTP-only JWT cookie (rate-limited) | `201` | `400`, `409`, `429`, `503` |
+| `POST` | `/api/auth/login` | Verify credentials via bcrypt, set HTTP-only JWT cookie (rate-limited) | `200` | `400`, `401`, `403`, `429`, `503` |
+| `POST` | `/api/auth/logout` | Clear HTTP-only authentication cookie | `200` | — |
+| `GET` | `/api/auth/me` | Return current authenticated user profile | `200` | `401`, `403`, `503` |
+| `GET` | `/api/books` | List all books (auth required; optional `?search=`) | `200` | `401`, `503` |
+| `GET` | `/api/books/:id` | Get a single book (auth required) | `200` | `400`, `401`, `404`, `503` |
+| `POST` | `/api/books` | Create a book (`admin` or `librarian`) | `201` | `400`, `401`, `403`, `409`, `503` |
+| `PUT` | `/api/books/:id` | Update a book (`admin` or `librarian`) | `200` | `400`, `401`, `403`, `404`, `409`, `503` |
+| `DELETE` | `/api/books/:id` | Delete a book (`admin` only) | `200` | `400`, `401`, `403`, `404`, `503` |
+| `GET` | `/api/members` | List all members (`admin` or `librarian`) | `200` | `401`, `403`, `503` |
+| `GET` | `/api/members/:id` | Get a single member (`admin` or `librarian`) | `200` | `400`, `401`, `403`, `404`, `503` |
+| `POST` | `/api/members` | Register a member (`admin` or `librarian`) | `201` | `400`, `401`, `403`, `409`, `503` |
+| `PUT` | `/api/members/:id` | Update a member (`admin` or `librarian`) | `200` | `400`, `401`, `403`, `404`, `409`, `503` |
+| `DELETE` | `/api/members/:id` | Delete a member (`admin` only) | `200` | `400`, `401`, `403`, `404`, `503` |
+
+## Authentication & Security Architecture (Day 7)
+
+### JWT & HTTP-Only Cookie Flow
+
+```text
+React Login/Signup (credentials: 'include')
+  → Vite /api proxy → Express (helmet + authRateLimiter + validateAuth)
+  → bcrypt verify/hash → sign JWT ({ sub: user._id, role: user.role })
+  → Set HTTP-only cookie (never localStorage / sessionStorage)
+  → AuthContext restores session on load via GET /api/auth/me
+  → ProtectedRoute guards Dashboard / Books / Members / Health
+  → Express authenticate & authorize(...roles) guard every protected endpoint
+```
+
+### Key Auth & Security Design Decisions
+
+- **Centralized environment config (`server/src/config/env.js`):** Calls `validateEnv()` on startup (fails fast if `JWT_SECRET` is missing or too short) and centralizes cookie settings: `httpOnly: true`, `sameSite: 'lax'`, `secure: false` on local dev; `secure: true` (plus `sameSite: 'none'` when `CROSS_ORIGIN_COOKIES=true`) in production.
+- **No JWT in browser storage or React Context:** Only the safe user profile (`_id`, `name`, `email`, `role`, `isActive`) is stored in `AuthContext`. The JWT stays inside the HTTP-only cookie, eliminating XSS token theft via `localStorage`.
+- **No privilege escalation on public signup:** `POST /api/auth/signup` ignores any client-supplied `role` and always assigns `role: "member"`. Elevated roles (`librarian`, `admin`) must be provisioned securely in MongoDB or by an admin script.
+- **Password & secret hygiene:** `User.password` uses `select: false`, hashes via `bcryptjs` (`12` salt rounds) in `pre('save')`, and is stripped in `toJSON`/`toObject`. `logger.js` automatically redacts `password`, `token`, `authorization`, `cookie`, `jwt`, `secret`, and MongoDB URI credentials.
+- **Defense in depth:** `helmet()`, `express-rate-limit` on `/api/auth/signup` and `/api/auth/login`, credentialed CORS locked to `CLIENT_URL`, and server-side `authorize()` checks mean frontend route hiding is strictly UX — the backend enforces real security.
 
 ## Mongoose Schemas (Day 6)
 
@@ -210,9 +242,9 @@ Base path: `/api` (accessible directly on `http://localhost:5000/api` or through
 ### Running Automated Tests (Backend & Frontend)
 
 ```bash
-npm test              # Runs both server (31 tests) and client (12 tests) Vitest suites
-npm run test:server   # Backend Mongoose schema, edge-case & API integration tests
-npm run test:client   # Frontend React Testing Library & BookForm validation edge-case tests
+npm test              # Runs both server (38 tests) and client (16 tests) Vitest suites
+npm run test:server   # Backend schema, JWT auth, RBAC & API integration tests
+npm run test:client   # Frontend AuthContext, ProtectedRoute, BookForm & dashboard tests
 ```
 
 ## Frontend Architecture & Component Hierarchy (Day 6)

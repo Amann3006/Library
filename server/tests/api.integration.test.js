@@ -1,22 +1,46 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { clearTestCollections, connectTestDB, teardownTestDB } from './helpers/testDb.js';
 import app from '../src/app.js';
 import Book from '../src/models/Book.js';
 import Member from '../src/models/Member.js';
-import { clearTestCollections, connectTestDB, teardownTestDB } from './helpers/testDb.js';
+import User from '../src/models/User.js';
+
+const extractCookie = (res) => {
+  const raw = res.headers.get('set-cookie');
+  return raw ? raw.split(';')[0] : '';
+};
 
 describe('API Integration: Book & Member Endpoints, Virtuals, and Edge Cases', () => {
   let server;
   let baseUrl;
+  let adminCookie;
 
   beforeAll(async () => {
     await connectTestDB();
-    await Promise.all([Book.init(), Member.init()]);
+    await Promise.all([Book.init(), Member.init(), User.init()]);
     server = app.listen(0);
     baseUrl = `http://127.0.0.1:${server.address().port}`;
   });
 
   beforeEach(async () => {
     await clearTestCollections();
+    // Create an authenticated admin session for CRUD integration tests.
+    await User.create({
+      name: 'Admin Tester',
+      email: 'admin@test.example.com',
+      password: 'Password123',
+      role: 'admin',
+      isActive: true,
+    });
+    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'admin@test.example.com',
+        password: 'Password123',
+      }),
+    });
+    adminCookie = extractCookie(loginRes);
   });
 
   afterAll(async () => {
@@ -26,10 +50,19 @@ describe('API Integration: Book & Member Endpoints, Virtuals, and Edge Cases', (
     await teardownTestDB();
   });
 
-  const postJson = (path, body) =>
+  const apiFetch = (path, options = {}) =>
     fetch(`${baseUrl}${path}`, {
+      ...options,
+      headers: {
+        Cookie: adminCookie,
+        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+        ...options.headers,
+      },
+    });
+
+  const postJson = (path, body) =>
+    apiFetch(path, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
 
@@ -53,41 +86,31 @@ describe('API Integration: Book & Member Endpoints, Virtuals, and Edge Cases', (
 
       const id = created.data._id;
 
-      // List returns virtual
-      const listRes = await fetch(`${baseUrl}/api/books`);
+      const listRes = await apiFetch('/api/books');
       expect(listRes.status).toBe(200);
-      const listed = await listRes.json();
-      expect(listed.data[0].availabilityStatus).toBe('Partially Available');
+      expect((await listRes.json()).data[0].availabilityStatus).toBe('Partially Available');
 
-      // Update to 0 copies -> Out of Stock
-      const outRes = await fetch(`${baseUrl}/api/books/${id}`, {
+      const outRes = await apiFetch(`/api/books/${id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ availableCopies: 0 }),
       });
       expect(outRes.status).toBe(200);
       expect((await outRes.json()).data.availabilityStatus).toBe('Out of Stock');
 
-      // Partial update violating availableCopies <= totalCopies -> 400
-      const overflowRes = await fetch(`${baseUrl}/api/books/${id}`, {
+      const overflowRes = await apiFetch(`/api/books/${id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ availableCopies: 9 }),
       });
       expect(overflowRes.status).toBe(400);
 
-      // Update to full copies -> Available
-      const fullRes = await fetch(`${baseUrl}/api/books/${id}`, {
+      const fullRes = await apiFetch(`/api/books/${id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ availableCopies: 3 }),
       });
       expect(fullRes.status).toBe(200);
       expect((await fullRes.json()).data.availabilityStatus).toBe('Available');
 
-      // Delete
-      const delRes = await fetch(`${baseUrl}/api/books/${id}`, { method: 'DELETE' });
-      expect(delRes.status).toBe(200);
+      expect((await apiFetch(`/api/books/${id}`, { method: 'DELETE' })).status).toBe(200);
     });
 
     it('rejects wrong-type inputs (number title, boolean author, string availableCopies, object category)', async () => {
@@ -102,8 +125,7 @@ describe('API Integration: Book & Member Endpoints, Virtuals, and Edge Cases', (
       expect(res.status).toBe(400);
       const body = await res.json();
       expect(body.success).toBe(false);
-      const fields = body.details.map((d) => d.field);
-      expect(fields).toEqual(
+      expect(body.details.map((d) => d.field)).toEqual(
         expect.arrayContaining(['title', 'author', 'category', 'availableCopies'])
       );
     });
@@ -112,8 +134,7 @@ describe('API Integration: Book & Member Endpoints, Virtuals, and Edge Cases', (
       expect((await postJson('/api/books', validBook)).status).toBe(201);
       const dupRes = await postJson('/api/books', { ...validBook, title: 'Another' });
       expect(dupRes.status).toBe(409);
-      const body = await dupRes.json();
-      expect(body.message).toMatch(/already exists/i);
+      expect((await dupRes.json()).message).toMatch(/already exists/i);
     });
 
     it('rejects totalCopies=0, negative availableCopies, and availableCopies > totalCopies with 400', async () => {
@@ -140,19 +161,18 @@ describe('API Integration: Book & Member Endpoints, Virtuals, and Edge Cases', (
 
       const id = created.data._id;
 
-      const updateRes = await fetch(`${baseUrl}/api/members/${id}`, {
+      const updateRes = await apiFetch(`/api/members/${id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ isActive: false }),
       });
       expect(updateRes.status).toBe(200);
       expect((await updateRes.json()).data.membershipStatus).toBe('Inactive Member');
 
-      const listRes = await fetch(`${baseUrl}/api/members?membershipType=premium`);
+      const listRes = await apiFetch('/api/members?membershipType=premium');
       expect(listRes.status).toBe(200);
       expect((await listRes.json()).data[0].membershipStatus).toBe('Inactive Member');
 
-      expect((await fetch(`${baseUrl}/api/members/${id}`, { method: 'DELETE' })).status).toBe(200);
+      expect((await apiFetch(`/api/members/${id}`, { method: 'DELETE' })).status).toBe(200);
     });
 
     it('rejects array email, invalid email format, and invalid membershipType with 400', async () => {
@@ -162,8 +182,7 @@ describe('API Integration: Book & Member Endpoints, Virtuals, and Edge Cases', (
         membershipType: 'gold',
       });
       expect(arrEmailRes.status).toBe(400);
-      const body = await arrEmailRes.json();
-      expect(body.details.map((d) => d.field)).toEqual(
+      expect((await arrEmailRes.json()).details.map((d) => d.field)).toEqual(
         expect.arrayContaining(['email', 'membershipType'])
       );
     });
@@ -176,8 +195,7 @@ describe('API Integration: Book & Member Endpoints, Virtuals, and Edge Cases', (
         email: 'PRIYA.NAIR@EXAMPLE.COM',
       });
       expect(dupRes.status).toBe(409);
-      const body = await dupRes.json();
-      expect(body.message).toMatch(/already exists/i);
+      expect((await dupRes.json()).message).toMatch(/already exists/i);
     });
   });
 });
