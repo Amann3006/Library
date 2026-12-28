@@ -1,4 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { isRequestCanceled } from '../api/http.js';
 import {
   getCurrentUser,
   loginRequest,
@@ -12,35 +13,73 @@ export function AuthProvider({ children }) {
   // Stores ONLY the safe user profile — never the JWT (managed by HTTP-only cookie).
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
-
-  const refreshUser = useCallback(async () => {
-    setLoading(true);
-    try {
-      const response = await getCurrentUser();
-      setUser(response?.data?.user || null);
-    } catch {
-      // Unauthenticated (401) or unreachable server leaves user signed out.
-      setUser(null);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const isMountedRef = useRef(true);
 
   useEffect(() => {
-    refreshUser();
-  }, [refreshUser]);
+    isMountedRef.current = true;
+    const controller = new AbortController();
+
+    const checkSession = async () => {
+      try {
+        const response = await getCurrentUser({ signal: controller.signal });
+        if (isMountedRef.current) {
+          setUser(response?.data?.user || null);
+        }
+      } catch (error) {
+        if (isRequestCanceled(error)) return;
+        // Unauthenticated (401) or unreachable server leaves user signed out.
+        if (isMountedRef.current) {
+          setUser(null);
+        }
+      } finally {
+        if (isMountedRef.current) {
+          setLoading(false);
+        }
+      }
+    };
+
+    checkSession();
+
+    return () => {
+      isMountedRef.current = false;
+      controller.abort();
+    };
+  }, []);
+
+  const refreshUser = useCallback(async ({ signal } = {}) => {
+    setLoading(true);
+    try {
+      const response = await getCurrentUser({ signal });
+      if (isMountedRef.current) {
+        setUser(response?.data?.user || null);
+      }
+    } catch (error) {
+      if (isRequestCanceled(error)) return;
+      if (isMountedRef.current) {
+        setUser(null);
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setLoading(false);
+      }
+    }
+  }, []);
 
   const login = useCallback(async (credentials) => {
     const response = await loginRequest(credentials);
     const nextUser = response?.data?.user || null;
-    setUser(nextUser);
+    if (isMountedRef.current) {
+      setUser(nextUser);
+    }
     return nextUser;
   }, []);
 
   const signup = useCallback(async (payload) => {
     const response = await signupRequest(payload);
     const nextUser = response?.data?.user || null;
-    setUser(nextUser);
+    if (isMountedRef.current) {
+      setUser(nextUser);
+    }
     return nextUser;
   }, []);
 
@@ -48,7 +87,9 @@ export function AuthProvider({ children }) {
     try {
       await logoutRequest();
     } finally {
-      setUser(null);
+      if (isMountedRef.current) {
+        setUser(null);
+      }
     }
   }, []);
 

@@ -1,18 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  checkHealth,
-  createBook,
-  deleteBook,
-  getBooks,
-  updateBook,
-} from './services/bookService.js';
-import {
-  createMember,
-  deleteMember,
-  getMembers,
-  updateMember,
-} from './services/memberService.js';
+import { useEffect, useState } from 'react';
 import { useAuth } from './context/AuthContext.jsx';
+import { useLibrary } from './context/LibraryContext.jsx';
 import BookForm from './components/BookForm.jsx';
 import ConfirmDialog from './components/ConfirmDialog.jsx';
 import HealthPanel from './components/HealthPanel.jsx';
@@ -47,128 +35,49 @@ const PAGE_META = {
 
 function LibraryConsole() {
   const { user, logout } = useAuth();
-  const canEditBooks = user?.role === 'admin' || user?.role === 'librarian';
-  const canDelete = user?.role === 'admin';
-  const canManageMembers = canEditBooks;
+  const {
+    canEditBooks,
+    canDelete,
+    health,
+    healthLoading,
+    healthError,
+    allBooks,
+    books,
+    booksLoading,
+    booksError,
+    members,
+    membersLoading,
+    membersError,
+    searchInput,
+    setSearchInput,
+    categoryFilter,
+    setCategoryFilter,
+    categories,
+    toast,
+    showToast,
+    dismissToast,
+    isDbReady,
+    membersReady,
+    loadHealth,
+    loadMembers,
+    refreshAll,
+    addBook,
+    editBook,
+    removeBook,
+    addMember,
+    toggleMemberActive,
+    removeMember,
+  } = useLibrary();
 
   const [activeView, setActiveView] = useState('dashboard');
-
-  const [health, setHealth] = useState(null);
-  const [healthError, setHealthError] = useState('');
-  const [healthLoading, setHealthLoading] = useState(false);
-
-  const [allBooks, setAllBooks] = useState([]);
-  const [books, setBooks] = useState([]);
-  const [booksLoading, setBooksLoading] = useState(true);
-  const [booksError, setBooksError] = useState('');
-
-  const [members, setMembers] = useState([]);
-  const [membersLoading, setMembersLoading] = useState(false);
-  const [membersError, setMembersError] = useState('');
-  const [memberSubmitting, setMemberSubmitting] = useState(false);
-
-  const [searchInput, setSearchInput] = useState('');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState('all');
-
-  const [toast, setToast] = useState(null);
-
   const [formOpen, setFormOpen] = useState(false);
   const [editingBook, setEditingBook] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
   const [formDetails, setFormDetails] = useState([]);
-
+  const [memberSubmitting, setMemberSubmitting] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
-
-  const showToast = useCallback((type, message) => {
-    setToast({ type, message });
-  }, []);
-
-  useEffect(() => {
-    if (!toast) return;
-    const timer = setTimeout(() => setToast(null), 4000);
-    return () => clearTimeout(timer);
-  }, [toast]);
-
-  const loadHealth = useCallback(async () => {
-    setHealthLoading(true);
-    try {
-      const data = await checkHealth();
-      setHealth(data);
-      setHealthError('');
-    } catch (error) {
-      setHealth(null);
-      setHealthError(error.message);
-    } finally {
-      setHealthLoading(false);
-    }
-  }, []);
-
-  const loadBooks = useCallback(async (search = '', category = 'all') => {
-    setBooksLoading(true);
-    try {
-      const result = await getBooks({ search, category });
-      setBooks(Array.isArray(result?.data) ? result.data : []);
-      if (!search.trim()) {
-        setAllBooks(Array.isArray(result?.allBooks) ? result.allBooks : []);
-      }
-      setBooksError('');
-    } catch (error) {
-      setBooks([]);
-      setBooksError(error.message);
-    } finally {
-      setBooksLoading(false);
-    }
-  }, []);
-
-  const loadMembers = useCallback(async () => {
-    if (!canManageMembers) {
-      setMembers([]);
-      setMembersError('');
-      setMembersLoading(false);
-      return;
-    }
-    setMembersLoading(true);
-    try {
-      const result = await getMembers();
-      setMembers(Array.isArray(result?.data) ? result.data : []);
-      setMembersError('');
-    } catch (error) {
-      setMembers([]);
-      setMembersError(error.message);
-    } finally {
-      setMembersLoading(false);
-    }
-  }, [canManageMembers]);
-
-  useEffect(() => {
-    loadHealth();
-    loadMembers();
-  }, [loadHealth, loadMembers]);
-
-  // Debounce search input so we don't call the backend on every keystroke.
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setSearchQuery(searchInput);
-    }, 200);
-    return () => clearTimeout(timer);
-  }, [searchInput]);
-
-  useEffect(() => {
-    loadBooks(searchQuery, categoryFilter);
-  }, [loadBooks, searchQuery, categoryFilter]);
-
-  const categories = useMemo(
-    () =>
-      [...new Set(allBooks.map((book) => book.category?.trim()).filter(Boolean))].sort(),
-    [allBooks]
-  );
-
-  const handleRefreshAll = async () => {
-    await Promise.all([loadHealth(), loadBooks(searchQuery, categoryFilter), loadMembers()]);
-  };
 
   const openAddBook = () => {
     setEditingBook(null);
@@ -190,15 +99,12 @@ function LibraryConsole() {
     setFormDetails([]);
     try {
       if (editingBook) {
-        await updateBook(editingBook._id, payload);
-        showToast('success', `Updated "${payload.title}".`);
+        await editBook(editingBook._id, payload);
       } else {
-        await createBook(payload);
-        showToast('success', `Added "${payload.title}" to the catalog.`);
+        await addBook(payload);
       }
       setFormOpen(false);
       setEditingBook(null);
-      await loadBooks(searchQuery, categoryFilter);
     } catch (error) {
       setFormError(error.message);
       setFormDetails(error.details || []);
@@ -210,9 +116,7 @@ function LibraryConsole() {
   const handleAddMember = async (payload) => {
     setMemberSubmitting(true);
     try {
-      await createMember(payload);
-      showToast('success', `Registered "${payload.name}".`);
-      await loadMembers();
+      await addMember(payload);
       return true;
     } catch (error) {
       showToast('error', error.message);
@@ -224,12 +128,7 @@ function LibraryConsole() {
 
   const handleToggleMemberActive = async (member) => {
     try {
-      await updateMember(member._id, { isActive: !member.isActive });
-      showToast(
-        'success',
-        `${member.name} is now ${!member.isActive ? 'active' : 'inactive'}.`
-      );
-      await loadMembers();
+      await toggleMemberActive(member);
     } catch (error) {
       showToast('error', error.message);
     }
@@ -240,13 +139,9 @@ function LibraryConsole() {
     setDeleting(true);
     try {
       if (deleteTarget.type === 'book') {
-        await deleteBook(deleteTarget.item._id);
-        showToast('success', `Deleted "${deleteTarget.item.title}".`);
-        await loadBooks(searchQuery, categoryFilter);
+        await removeBook(deleteTarget.item);
       } else {
-        await deleteMember(deleteTarget.item._id);
-        showToast('success', `Removed member "${deleteTarget.item.name}".`);
-        await loadMembers();
+        await removeMember(deleteTarget.item);
       }
       setDeleteTarget(null);
     } catch (error) {
@@ -257,12 +152,6 @@ function LibraryConsole() {
     }
   };
 
-  const handleLogout = async () => {
-    await logout();
-  };
-
-  const isDbReady = Boolean(health?.database?.connected) && !booksError;
-  const membersReady = canManageMembers && Boolean(health?.database?.connected) && !membersError;
   const pageMeta = PAGE_META[activeView] || PAGE_META.dashboard;
 
   return (
@@ -273,14 +162,14 @@ function LibraryConsole() {
         health={health}
         healthError={healthError}
         user={user}
-        onLogout={handleLogout}
+        onLogout={logout}
       />
 
       <main className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
         <Navbar
           title={pageMeta.title}
           subtitle={pageMeta.subtitle}
-          onRefresh={handleRefreshAll}
+          onRefresh={refreshAll}
           onPrimaryAction={canEditBooks ? openAddBook : undefined}
           refreshing={booksLoading || healthLoading || membersLoading}
         />
@@ -298,7 +187,7 @@ function LibraryConsole() {
             <span>{toast.message}</span>
             <button
               type="button"
-              onClick={() => setToast(null)}
+              onClick={dismissToast}
               aria-label="Dismiss notification"
               className="text-lg leading-none text-current"
             >
@@ -310,7 +199,7 @@ function LibraryConsole() {
         <StatusBanner
           health={health}
           healthError={healthError}
-          onRefresh={handleRefreshAll}
+          onRefresh={refreshAll}
         />
 
         {activeView === 'dashboard' && (
@@ -332,7 +221,7 @@ function LibraryConsole() {
             onEditBook={openEditBook}
             onDeleteBook={(book) => setDeleteTarget({ type: 'book', item: book })}
             onAddBook={openAddBook}
-            onRetry={handleRefreshAll}
+            onRetry={refreshAll}
             onViewAllBooks={() => setActiveView('books')}
           />
         )}
@@ -352,7 +241,7 @@ function LibraryConsole() {
             onEditBook={openEditBook}
             onDeleteBook={(book) => setDeleteTarget({ type: 'book', item: book })}
             onAddBook={openAddBook}
-            onRetry={handleRefreshAll}
+            onRetry={refreshAll}
           />
         )}
 

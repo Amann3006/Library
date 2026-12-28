@@ -4,7 +4,7 @@ A clean, modular **Library Management System** initialized with separate **React
 
 ## Technology Stack
 
-- **Frontend (`client/`)**: React 18, Vite 6, Tailwind CSS v4 (`@tailwindcss/vite`), Vitest + React Testing Library
+- **Frontend (`client/`)**: React 18, Vite 6, Axios, Tailwind CSS v4 (`@tailwindcss/vite`), Vitest + React Testing Library
 - **Backend (`server/`)**: Node.js (ES Modules), Express 4, Mongoose 8, `bcryptjs`, `jsonwebtoken`, `cookie-parser`, `helmet`, `express-rate-limit`, `cors`, `dotenv`, Vitest
 - **Database**: MongoDB (local or Atlas)
 - **Dev Orchestration**: `concurrently` (root `package.json`)
@@ -16,11 +16,17 @@ Libray/
 ├── client/
 │   ├── src/
 │   │   ├── api/
-│   │   │   ├── http.js               # Shared fetch wrapper using VITE_API_BASE_URL
+│   │   │   ├── http.js               # Shared Axios instance, interceptors & AbortController helper
 │   │   │   └── booksApi.js           # Legacy health/book helper (kept for compatibility)
+│   │   ├── config/
+│   │   │   └── env.js                # Centralized Vite env config (base URL, timeout, debounce, toast)
+│   │   ├── context/
+│   │   │   ├── AuthContext.jsx       # Session state & /api/auth/me check with AbortController
+│   │   │   └── LibraryContext.jsx    # Synced books/members/health state & CRUD mutations
 │   │   ├── services/
-│   │   │   ├── bookService.js        # Books CRUD, search/category filter & health check
-│   │   │   └── memberService.js      # Members CRUD via /api/members
+│   │   │   ├── authService.js        # Login, signup, logout & /auth/me (Axios)
+│   │   │   ├── bookService.js        # Books CRUD, search & health check (Axios + signal)
+│   │   │   └── memberService.js      # Members CRUD via /api/members (Axios + signal)
 │   │   ├── utils/
 │   │   │   └── validateBookForm.js   # Pure strict validator shared by BookForm & tests
 │   │   ├── components/
@@ -138,8 +144,11 @@ cp client/.env.example client/.env
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `VITE_API_BASE_URL` | `/api` | Base URL used by `client/src/api/http.js` (relative path routes through Vite proxy in dev) |
+| `VITE_API_BASE_URL` | `/api` | Base URL read by `client/src/config/env.js` (relative path routes through Vite proxy in dev) |
 | `VITE_API_PROXY_TARGET` | `http://localhost:5000` | Target backend URL read **only** by `client/vite.config.js` |
+| `VITE_API_TIMEOUT_MS` | `10000` | Axios request timeout in milliseconds |
+| `VITE_SEARCH_DEBOUNCE_MS` | `250` | Debounce delay before issuing book search requests |
+| `VITE_TOAST_DURATION_MS` | `4000` | Auto-dismiss duration for toast notifications |
 
 ## Running Client and Server Together
 
@@ -242,10 +251,17 @@ React Login/Signup (credentials: 'include')
 ### Running Automated Tests (Backend & Frontend)
 
 ```bash
-npm test              # Runs both server (38 tests) and client (16 tests) Vitest suites
+npm test              # Runs both server (38 tests) and client (20 tests) Vitest suites
 npm run test:server   # Backend schema, JWT auth, RBAC & API integration tests
-npm run test:client   # Frontend AuthContext, ProtectedRoute, BookForm & dashboard tests
+npm run test:client   # Frontend AuthContext, LibraryContext, Axios, BookForm & dashboard tests
 ```
+
+## Context State & Hook Sync Notes (Day 7)
+
+- **Shared Axios client (`client/src/api/http.js`):** Configures `baseURL` from `client/src/config/env.js`, `timeout`, and `withCredentials: true` (HTTP-only cookies). A response interceptor normalizes canceled requests, timeouts (`408`), offline/backend-down errors (`0`), invalid non-JSON responses, and HTTP errors (`400`/`401`/`403`/`409`/`500`) into `ApiError`.
+- **`AbortController` cleanup:** `AuthContext` and `LibraryContext` pass `controller.signal` into every `useEffect` fetch and abort in-flight requests on unmount or when a newer search supersedes an older one, preventing stale state overwrites and unmounted state updates.
+- **No duplicate API calls on filter changes:** `LibraryContext` only re-fetches `GET /api/books` when the debounced `searchQuery` changes. Category filtering runs purely via `useMemo` on already-fetched records.
+- **Immediate state synchronization:** `addBook`, `editBook`, `removeBook`, `addMember`, `toggleMemberActive`, and `removeMember` update context state directly from authoritative backend JSON responses (including Mongoose virtuals like `availabilityStatus` and `membershipStatus`) without redundant full refetches.
 
 ## Frontend Architecture & Component Hierarchy (Day 6)
 

@@ -1,24 +1,32 @@
 import { apiRequest } from '../api/http.js';
 
-export const getMembers = (search = '') => {
+export const getMembers = ({ search = '', signal } = {}) => {
   const trimmed = typeof search === 'string' ? search.trim() : '';
-  const query = trimmed ? `?search=${encodeURIComponent(trimmed)}` : '';
-  return apiRequest(`/members${query}`);
+  return apiRequest('/members', {
+    params: trimmed ? { search: trimmed } : undefined,
+    signal,
+  }).then((response) => ({
+    ...response,
+    data: Array.isArray(response?.data) ? response.data : [],
+  }));
 };
 
-export const createMember = (payload) =>
+export const createMember = (payload, { signal } = {}) =>
   apiRequest('/members', {
     method: 'POST',
-    body: JSON.stringify(payload),
+    data: payload,
+    signal,
   });
 
-export const updateMember = (id, payload) =>
+export const updateMember = (id, payload, { signal } = {}) =>
   apiRequest(`/members/${encodeURIComponent(id)}`, {
     method: 'PUT',
-    body: JSON.stringify(payload),
+    data: payload,
+    signal,
   });
 
-export const deleteMember = (id) =>
+export const deleteMember = (id, { signal } = {}) =>
   apiRequest(`/members/${encodeURIComponent(id)}`, {
     method: 'DELETE',
+    signal,
   });

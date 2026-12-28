@@ -1,37 +1,35 @@
 import { apiRequest } from '../api/http.js';
 
-export const checkHealth = () => apiRequest('/health');
+export const checkHealth = ({ signal } = {}) =>
+  apiRequest('/health', { signal });
 
-export const getBooks = ({ search = '', category = '' } = {}) => {
-  const params = new URLSearchParams();
-  if (typeof search === 'string' && search.trim()) {
-    params.set('search', search.trim());
-  }
-  const query = params.toString() ? `?${params.toString()}` : '';
-  return apiRequest(`/books${query}`).then((response) => {
+export const getBooks = ({ search = '', signal } = {}) => {
+  const trimmed = typeof search === 'string' ? search.trim() : '';
+  return apiRequest('/books', {
+    params: trimmed ? { search: trimmed } : undefined,
+    signal,
+  }).then((response) => {
     const rows = Array.isArray(response?.data) ? response.data : [];
-    // Apply client-side category filter while backend handles title/author search.
-    const filtered =
-      category && category !== 'all'
-        ? rows.filter((book) => book.category === category)
-        : rows;
-    return { ...response, data: filtered, allBooks: rows };
+    return { ...response, data: rows };
   });
 };
 
-export const createBook = (payload) =>
+export const createBook = (payload, { signal } = {}) =>
   apiRequest('/books', {
     method: 'POST',
-    body: JSON.stringify(payload),
+    data: payload,
+    signal,
   });
 
-export const updateBook = (id, payload) =>
+export const updateBook = (id, payload, { signal } = {}) =>
   apiRequest(`/books/${encodeURIComponent(id)}`, {
     method: 'PUT',
-    body: JSON.stringify(payload),
+    data: payload,
+    signal,
   });
 
-export const deleteBook = (id) =>
+export const deleteBook = (id, { signal } = {}) =>
   apiRequest(`/books/${encodeURIComponent(id)}`, {
     method: 'DELETE',
+    signal,
   });

@@ -1,20 +1,24 @@
 import { apiRequest } from '../api/http.js';
 
-export const signupRequest = (payload) =>
+export const signupRequest = (payload, { signal } = {}) =>
   apiRequest('/auth/signup', {
     method: 'POST',
-    body: JSON.stringify(payload),
+    data: payload,
+    signal,
   });
 
-export const loginRequest = (payload) =>
+export const loginRequest = (payload, { signal } = {}) =>
   apiRequest('/auth/login', {
     method: 'POST',
-    body: JSON.stringify(payload),
+    data: payload,
+    signal,
   });
 
-export const logoutRequest = () =>
+export const logoutRequest = ({ signal } = {}) =>
   apiRequest('/auth/logout', {
     method: 'POST',
+    signal,
   });
 
-export const getCurrentUser = () => apiRequest('/auth/me');
+export const getCurrentUser = ({ signal } = {}) =>
+  apiRequest('/auth/me', { signal });
