@@ -22,6 +22,7 @@ export default function Dashboard({
   onViewAllBooks,
   canEdit = true,
   canDelete = true,
+  activeBorrowsByBookId = {},
 }) {
   return (
     <div className="space-y-6">
@@ -80,6 +81,7 @@ export default function Dashboard({
           onRetry={onRetry}
           canEdit={canEdit}
           canDelete={canDelete}
+          activeBorrowsByBookId={activeBorrowsByBookId}
         />
       </section>
     </div>

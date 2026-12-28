@@ -17,6 +17,7 @@ export default function Books({
   onRetry,
   canEdit = true,
   canDelete = true,
+  activeBorrowsByBookId = {},
 }) {
   const [viewMode, setViewMode] = useState('table');
 
@@ -91,6 +92,7 @@ export default function Books({
         onRetry={onRetry}
         canEdit={canEdit}
         canDelete={canDelete}
+        activeBorrowsByBookId={activeBorrowsByBookId}
       />
     </section>
   );

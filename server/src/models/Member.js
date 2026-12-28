@@ -1,8 +1,15 @@
+import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const PHONE_PATTERN = /^\+?[\d\s()-]{7,20}$/;
 const MEMBERSHIP_TYPES = ['student', 'regular', 'premium'];
+
+const generateMembershipId = () => {
+  const year = new Date().getFullYear();
+  const code = crypto.randomBytes(3).toString('hex').toUpperCase();
+  return `MEM-${year}-${code}`;
+};
 
 const memberSchema = new mongoose.Schema(
   {
@@ -48,6 +55,16 @@ const memberSchema = new mongoose.Schema(
         message: `Membership type must be one of: ${MEMBERSHIP_TYPES.join(', ')}.`,
       },
       default: 'regular',
+    },
+    membershipId: {
+      type: String,
+      unique: true,
+      sparse: true, // Keeps legacy members without membershipId compatible.
+      trim: true,
+      uppercase: true,
+      minlength: [4, 'Membership ID must be at least 4 characters.'],
+      maxlength: [30, 'Membership ID cannot exceed 30 characters.'],
+      default: generateMembershipId,
     },
     isActive: {
       type: Boolean,

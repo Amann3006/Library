@@ -1,0 +1,80 @@
+name: CI Tests & Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend-tests:
+    name: Backend Tests (Express + MongoDB)
+    runs-on: ubuntu-latest
+
+    services:
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 }).ok'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      NODE_ENV: test
+      PORT: 5000
+      TEST_MONGODB_URI: mongodb://127.0.0.1:27017/library_management_ci_test
+      JWT_SECRET: ci_only_test_jwt_secret_change_in_production_123456
+      JWT_EXPIRES_IN: 1h
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - name: Install backend dependencies
+        working-directory: server
+        run: npm ci
+
+      - name: Run backend Vitest suite
+        working-directory: server
+        run: npm test
+
+  frontend-tests-and-build:
+    name: Frontend Tests & Build (React + Vite)
+    runs-on: ubuntu-latest
+
+    env:
+      VITE_API_BASE_URL: /api
+      VITE_API_PROXY_TARGET: http://localhost:5000
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: client
+        run: npm ci
+
+      - name: Run frontend Vitest suite
+        working-directory: client
+        run: npm test
+
+      - name: Build production frontend
+        working-directory: client
+        run: npm run build

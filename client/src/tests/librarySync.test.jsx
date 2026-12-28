@@ -29,6 +29,12 @@ vi.mock('../services/memberService.js', () => ({
   deleteMember: vi.fn(),
 }));
 
+vi.mock('../services/borrowService.js', () => ({
+  getBorrows: vi.fn(),
+  issueBookRequest: vi.fn(),
+  returnBookRequest: vi.fn(),
+}));
+
 import { getCurrentUser } from '../services/authService.js';
 import {
   checkHealth,
@@ -38,6 +44,7 @@ import {
   updateBook,
 } from '../services/bookService.js';
 import { getMembers } from '../services/memberService.js';
+import { getBorrows } from '../services/borrowService.js';
 
 const SAMPLE_BOOKS = [
   {
@@ -139,6 +146,7 @@ describe('Day 7: Centralized Config, Axios Client & LibraryContext Sync', () => 
       database: { connected: true, state: 'connected' },
     });
     getMembers.mockResolvedValue({ success: true, data: [] });
+    getBorrows.mockResolvedValue({ success: true, data: [] });
   });
 
   it('builds client config from Vite env vars with safe defaults for missing/invalid values', () => {

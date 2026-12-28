@@ -11,6 +11,7 @@ export default function BookTable({
   viewMode = 'table',
   canEdit = true,
   canDelete = true,
+  activeBorrowsByBookId = {},
   onEdit,
   onDelete,
   onAddFirst,
@@ -78,6 +79,7 @@ export default function BookTable({
             variant="card"
             canEdit={canEdit}
             canDelete={canDelete}
+            activeBorrowers={activeBorrowsByBookId[book._id] || []}
             onEdit={onEdit}
             onDelete={onDelete}
           />
@@ -97,6 +99,7 @@ export default function BookTable({
             variant="card"
             canEdit={canEdit}
             canDelete={canDelete}
+            activeBorrowers={activeBorrowsByBookId[book._id] || []}
             onEdit={onEdit}
             onDelete={onDelete}
           />
@@ -131,6 +134,7 @@ export default function BookTable({
                 variant="row"
                 canEdit={canEdit}
                 canDelete={canDelete}
+                activeBorrowers={activeBorrowsByBookId[book._id] || []}
                 onEdit={onEdit}
                 onDelete={onDelete}
               />

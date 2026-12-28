@@ -22,6 +22,11 @@ import {
   getMembers,
   updateMember,
 } from '../services/memberService.js';
+import {
+  getBorrows,
+  issueBookRequest,
+  returnBookRequest,
+} from '../services/borrowService.js';
 import { useAuth } from './AuthContext.jsx';
 
 const LibraryContext = createContext(null);
@@ -35,6 +40,7 @@ export function LibraryProvider({ children }) {
   const isMountedRef = useRef(true);
   const booksControllerRef = useRef(null);
   const membersControllerRef = useRef(null);
+  const borrowsControllerRef = useRef(null);
   const healthControllerRef = useRef(null);
 
   const [health, setHealth] = useState(null);
@@ -50,6 +56,10 @@ export function LibraryProvider({ children }) {
   const [membersLoading, setMembersLoading] = useState(false);
   const [membersError, setMembersError] = useState('');
 
+  const [borrows, setBorrows] = useState([]);
+  const [borrowsLoading, setBorrowsLoading] = useState(false);
+  const [borrowsError, setBorrowsError] = useState('');
+
   const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
@@ -62,6 +72,7 @@ export function LibraryProvider({ children }) {
       isMountedRef.current = false;
       booksControllerRef.current?.abort();
       membersControllerRef.current?.abort();
+      borrowsControllerRef.current?.abort();
       healthControllerRef.current?.abort();
     };
   }, []);
@@ -182,17 +193,52 @@ export function LibraryProvider({ children }) {
     }
   }, [canManageMembers]);
 
+  const loadBorrows = useCallback(async () => {
+    if (!canManageMembers) {
+      borrowsControllerRef.current?.abort();
+      setBorrows([]);
+      setBorrowsError('');
+      setBorrowsLoading(false);
+      return;
+    }
+
+    borrowsControllerRef.current?.abort();
+    const controller = new AbortController();
+    borrowsControllerRef.current = controller;
+
+    setBorrowsLoading(true);
+    try {
+      const result = await getBorrows({ signal: controller.signal });
+      if (!isMountedRef.current || controller.signal.aborted) return;
+      setBorrows(Array.isArray(result?.data) ? result.data : []);
+      setBorrowsError('');
+    } catch (error) {
+      if (isRequestCanceled(error)) return;
+      if (isMountedRef.current && !controller.signal.aborted) {
+        setBorrows([]);
+        setBorrowsError(error.message);
+      }
+    } finally {
+      if (isMountedRef.current && !controller.signal.aborted) {
+        setBorrowsLoading(false);
+      }
+    }
+  }, [canManageMembers]);
+
   // Reset and fetch when authentication state changes.
   useEffect(() => {
     if (!isAuthenticated) {
       booksControllerRef.current?.abort();
       membersControllerRef.current?.abort();
+      borrowsControllerRef.current?.abort();
       healthControllerRef.current?.abort();
       setAllBooks([]);
       setSearchResults([]);
       setMembers([]);
+      setBorrows([]);
       setBooksError('');
       setMembersError('');
+      setBorrowsError('');
       setSearchInput('');
       setSearchQuery('');
       setCategoryFilter('all');
@@ -201,7 +247,8 @@ export function LibraryProvider({ children }) {
 
     loadHealth();
     loadMembers();
-  }, [isAuthenticated, loadHealth, loadMembers]);
+    loadBorrows();
+  }, [isAuthenticated, loadHealth, loadMembers, loadBorrows]);
 
   // Only re-fetch books from the backend when the debounced search query changes
   // (category filtering runs client-side with useMemo to avoid duplicate API calls).
@@ -329,9 +376,60 @@ export function LibraryProvider({ children }) {
     [showToast]
   );
 
+  const activeBorrowsByBookId = useMemo(() => {
+    const map = {};
+    for (const record of borrows) {
+      if (record.status !== 'borrowed') continue;
+      const bookId = record.book?._id || record.book;
+      const memberName = record.member?.name;
+      if (!bookId || !memberName) continue;
+      if (!map[bookId]) map[bookId] = [];
+      map[bookId].push(memberName);
+    }
+    return map;
+  }, [borrows]);
+
+  const syncBookUpdate = useCallback((updatedBook) => {
+    if (!updatedBook?._id || !isMountedRef.current) return;
+    setAllBooks((prev) => prev.map((item) => (item._id === updatedBook._id ? updatedBook : item)));
+    setSearchResults((prev) => prev.map((item) => (item._id === updatedBook._id ? updatedBook : item)));
+  }, []);
+
+  const issueBorrow = useCallback(
+    async (payload) => {
+      const response = await issueBookRequest(payload);
+      const record = response?.data;
+      const updatedBook = response?.book;
+      if (isMountedRef.current) {
+        if (record) setBorrows((prev) => [record, ...prev]);
+        if (updatedBook) syncBookUpdate(updatedBook);
+        showToast('success', response?.message || 'Book issued successfully.');
+      }
+      return record;
+    },
+    [syncBookUpdate, showToast]
+  );
+
+  const returnBorrow = useCallback(
+    async (borrowId) => {
+      const response = await returnBookRequest(borrowId);
+      const record = response?.data;
+      const updatedBook = response?.book;
+      if (isMountedRef.current) {
+        if (record) {
+          setBorrows((prev) => prev.map((item) => (item._id === record._id ? record : item)));
+        }
+        if (updatedBook) syncBookUpdate(updatedBook);
+        showToast('success', response?.message || 'Book marked as returned.');
+      }
+      return record;
+    },
+    [syncBookUpdate, showToast]
+  );
+
   const refreshAll = useCallback(async () => {
-    await Promise.all([loadHealth(), loadBooks(searchQuery), loadMembers()]);
-  }, [loadHealth, loadBooks, loadMembers, searchQuery]);
+    await Promise.all([loadHealth(), loadBooks(searchQuery), loadMembers(), loadBorrows()]);
+  }, [loadHealth, loadBooks, loadMembers, loadBorrows, searchQuery]);
 
   const isDbReady = Boolean(health?.database?.connected) && !booksError;
   const membersReady = canManageMembers && Boolean(health?.database?.connected) && !membersError;
@@ -351,6 +449,10 @@ export function LibraryProvider({ children }) {
       members,
       membersLoading,
       membersError,
+      borrows,
+      borrowsLoading,
+      borrowsError,
+      activeBorrowsByBookId,
       searchInput,
       setSearchInput,
       searchQuery,
@@ -365,6 +467,7 @@ export function LibraryProvider({ children }) {
       loadHealth,
       loadBooks,
       loadMembers,
+      loadBorrows,
       refreshAll,
       addBook,
       editBook,
@@ -372,6 +475,8 @@ export function LibraryProvider({ children }) {
       addMember,
       toggleMemberActive,
       removeMember,
+      issueBorrow,
+      returnBorrow,
     }),
     [
       canEditBooks,
@@ -387,6 +492,10 @@ export function LibraryProvider({ children }) {
       members,
       membersLoading,
       membersError,
+      borrows,
+      borrowsLoading,
+      borrowsError,
+      activeBorrowsByBookId,
       searchInput,
       searchQuery,
       categoryFilter,
@@ -399,6 +508,7 @@ export function LibraryProvider({ children }) {
       loadHealth,
       loadBooks,
       loadMembers,
+      loadBorrows,
       refreshAll,
       addBook,
       editBook,
@@ -406,6 +516,8 @@ export function LibraryProvider({ children }) {
       addMember,
       toggleMemberActive,
       removeMember,
+      issueBorrow,
+      returnBorrow,
     ]
   );
 

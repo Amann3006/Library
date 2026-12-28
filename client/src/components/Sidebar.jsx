@@ -1,6 +1,7 @@
 const NAV_ITEMS = [
   { id: 'dashboard', label: 'Dashboard' },
   { id: 'books', label: 'Books Catalog' },
+  { id: 'borrowing', label: 'Borrowing' },
   { id: 'members', label: 'Members' },
   { id: 'health', label: 'API Health' },
 ];
@@ -15,7 +16,7 @@ export default function Sidebar({
 }) {
   const canManageMembers = !user || user.role === 'admin' || user.role === 'librarian';
   const visibleItems = NAV_ITEMS.filter(
-    (item) => item.id !== 'members' || canManageMembers
+    (item) => (item.id !== 'members' && item.id !== 'borrowing') || canManageMembers
   );
 
   const statusDotClass = healthError

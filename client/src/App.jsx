@@ -9,6 +9,7 @@ import ProtectedRoute from './components/ProtectedRoute.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import StatusBanner from './components/StatusBanner.jsx';
 import Books from './pages/Books.jsx';
+import Borrowing from './pages/Borrowing.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Login from './pages/Login.jsx';
 import Members from './pages/Members.jsx';
@@ -22,6 +23,10 @@ const PAGE_META = {
   books: {
     title: 'Books Catalog',
     subtitle: 'Add, search, filter, edit, and remove books via the Express REST API.',
+  },
+  borrowing: {
+    title: 'Borrowing & Returns',
+    subtitle: 'Issue books to active members and track populated borrowing history.',
   },
   members: {
     title: 'Members Directory',
@@ -48,6 +53,10 @@ function LibraryConsole() {
     members,
     membersLoading,
     membersError,
+    borrows,
+    borrowsLoading,
+    borrowsError,
+    activeBorrowsByBookId,
     searchInput,
     setSearchInput,
     categoryFilter,
@@ -60,6 +69,7 @@ function LibraryConsole() {
     membersReady,
     loadHealth,
     loadMembers,
+    loadBorrows,
     refreshAll,
     addBook,
     editBook,
@@ -67,6 +77,8 @@ function LibraryConsole() {
     addMember,
     toggleMemberActive,
     removeMember,
+    issueBorrow,
+    returnBorrow,
   } = useLibrary();
 
   const [activeView, setActiveView] = useState('dashboard');
@@ -76,6 +88,8 @@ function LibraryConsole() {
   const [formError, setFormError] = useState('');
   const [formDetails, setFormDetails] = useState([]);
   const [memberSubmitting, setMemberSubmitting] = useState(false);
+  const [borrowSubmitting, setBorrowSubmitting] = useState(false);
+  const [returningId, setReturningId] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -131,6 +145,30 @@ function LibraryConsole() {
       await toggleMemberActive(member);
     } catch (error) {
       showToast('error', error.message);
+    }
+  };
+
+  const handleIssueBook = async (payload) => {
+    setBorrowSubmitting(true);
+    try {
+      await issueBorrow(payload);
+      return true;
+    } catch (error) {
+      showToast('error', error.message);
+      return false;
+    } finally {
+      setBorrowSubmitting(false);
+    }
+  };
+
+  const handleReturnBook = async (borrowId) => {
+    setReturningId(borrowId);
+    try {
+      await returnBorrow(borrowId);
+    } catch (error) {
+      showToast('error', error.message);
+    } finally {
+      setReturningId(null);
     }
   };
 
@@ -216,6 +254,7 @@ function LibraryConsole() {
             categories={categories}
             canEdit={canEditBooks}
             canDelete={canDelete}
+            activeBorrowsByBookId={activeBorrowsByBookId}
             onSearchChange={setSearchInput}
             onCategoryChange={setCategoryFilter}
             onEditBook={openEditBook}
@@ -236,6 +275,7 @@ function LibraryConsole() {
             categories={categories}
             canEdit={canEditBooks}
             canDelete={canDelete}
+            activeBorrowsByBookId={activeBorrowsByBookId}
             onSearchChange={setSearchInput}
             onCategoryChange={setCategoryFilter}
             onEditBook={openEditBook}
@@ -243,6 +283,23 @@ function LibraryConsole() {
             onAddBook={openAddBook}
             onRetry={refreshAll}
           />
+        )}
+
+        {activeView === 'borrowing' && (
+          <ProtectedRoute allowedRoles={['admin', 'librarian']}>
+            <Borrowing
+              books={allBooks}
+              members={members}
+              borrows={borrows}
+              loading={borrowsLoading}
+              error={borrowsError}
+              submitting={borrowSubmitting}
+              returningId={returningId}
+              onIssueBook={handleIssueBook}
+              onReturnBook={handleReturnBook}
+              onRetry={loadBorrows}
+            />
+          </ProtectedRoute>
         )}
 
         {activeView === 'members' && (

@@ -165,6 +165,7 @@ export default function Members({
               <thead className="border-b border-hairline bg-subtle text-[11px] font-semibold tracking-wider text-ink-muted uppercase">
                 <tr>
                   <th scope="col" className="px-4 py-3">Name</th>
+                  <th scope="col" className="px-4 py-3">Member ID</th>
                   <th scope="col" className="px-4 py-3">Email</th>
                   <th scope="col" className="px-4 py-3">Phone</th>
                   <th scope="col" className="px-4 py-3">Tier</th>
@@ -181,6 +182,9 @@ export default function Members({
                       <th scope="row" className="px-4 py-3 text-sm font-semibold text-ink">
                         {member.name}
                       </th>
+                      <td className="px-4 py-3 font-mono text-xs whitespace-nowrap text-ink-muted">
+                        {member.membershipId || '—'}
+                      </td>
                       <td className="px-4 py-3 text-sm text-ink-muted">{member.email}</td>
                       <td className="px-4 py-3 text-xs text-ink-muted">{member.phone || '—'}</td>
                       <td className="px-4 py-3">

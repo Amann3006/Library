@@ -23,6 +23,7 @@ export default function BookCard({
   variant = 'card',
   canEdit = true,
   canDelete = true,
+  activeBorrowers = [],
 }) {
   const { status, badgeClass, countClass } = getAvailabilityMeta(book);
   const copiesLabel =
@@ -36,7 +37,12 @@ export default function BookCard({
         <th scope="row" className="px-4 py-3 text-left text-sm font-semibold text-ink">
           <div>{book.title}</div>
           {book.publishedYear && (
-            <span className="text-xs font-normal text-ink-muted">Published {book.publishedYear}</span>
+            <span className="block text-xs font-normal text-ink-muted">Published {book.publishedYear}</span>
+          )}
+          {activeBorrowers.length > 0 && (
+            <span className="mt-0.5 block text-xs font-normal text-amber-800">
+              Borrowed by: {activeBorrowers.join(', ')}
+            </span>
           )}
         </th>
         <td className="px-4 py-3 text-sm text-ink">{book.author}</td>
@@ -119,6 +125,12 @@ export default function BookCard({
             <div>
               <dt className="text-ink-muted">Published</dt>
               <dd className="m-0 text-ink">{book.publishedYear}</dd>
+            </div>
+          )}
+          {activeBorrowers.length > 0 && (
+            <div className="col-span-2">
+              <dt className="text-ink-muted">Borrowed by</dt>
+              <dd className="m-0 font-medium text-amber-800">{activeBorrowers.join(', ')}</dd>
             </div>
           )}
         </dl>

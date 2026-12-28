@@ -189,6 +189,30 @@ Base path: `/api` (accessible directly on `http://localhost:5000/api` or through
 | `POST` | `/api/members` | Register a member (`admin` or `librarian`) | `201` | `400`, `401`, `403`, `409`, `503` |
 | `PUT` | `/api/members/:id` | Update a member (`admin` or `librarian`) | `200` | `400`, `401`, `403`, `404`, `409`, `503` |
 | `DELETE` | `/api/members/:id` | Delete a member (`admin` only) | `200` | `400`, `401`, `403`, `404`, `503` |
+| `GET` | `/api/borrows` | List borrowing history populated with Book & Member (`admin`/`librarian`; optional `?status=`, `?bookId=`, `?memberId=`) | `200` | `400`, `401`, `403`, `503` |
+| `POST` | `/api/borrows` | Issue a book atomically (`admin`/`librarian`; decrements `availableCopies`) | `201` | `400`, `401`, `403`, `404`, `409`, `503` |
+| `PATCH` | `/api/borrows/:id/return` | Return an active borrow (`admin`/`librarian`; restores `availableCopies`) | `200` | `400`, `401`, `403`, `404`, `409`, `503` |
+
+## MongoDB Relationships & Borrowing Workflow (Day 8)
+
+```text
+Book (1) ◄──────── BorrowRecord.book (ObjectId ref) ────────► (*) BorrowRecord
+Member (1) ◄────── BorrowRecord.member (ObjectId ref) ──────► (*) BorrowRecord
+```
+
+- **Auto-generated `Member.membershipId`:** Format `MEM-YYYY-XXXXXX`, `unique: true` + `sparse: true` so legacy member records stay valid.
+- **`BorrowRecord` (`server/src/models/BorrowRecord.js`):** Stores `book`, `member`, `issueDate`, `dueDate` (must be after `issueDate`), `returnDate`, `status` (`borrowed` / `returned`), and virtuals `isOverdue` and `displayStatus` (`Borrowed` / `Overdue` / `Returned`).
+- **Atomic safety & duplicate prevention:**
+  - Partial unique index `{ book: 1, member: 1 }` with `{ status: 'borrowed' }` prevents the same member from borrowing the same book twice at once, while allowing re-borrowing after returning.
+  - `POST /api/borrows` uses atomic `Book.findOneAndUpdate({ _id, availableCopies: { $gt: 0 } }, { $inc: { availableCopies: -1 } })` and rolls back on any `BorrowRecord` creation error.
+  - `GET /api/borrows`, `POST /api/borrows`, and `PATCH /api/borrows/:id/return` all use Mongoose `.populate()` to return rich `book` and `member` info alongside the updated `book` document so `LibraryContext` updates both lists in a single round trip.
+
+## GitHub Actions CI/CD (`.github/workflows/ci.yml`)
+
+- Runs automatically on every `push` to `main` and every `pull_request` targeting `main`.
+- **Job 1 (`backend-tests`):** Starts a `mongo:7` service container with health checks, runs `npm ci` in `server/`, and executes `npm test` (with CI-only test env vars).
+- **Job 2 (`frontend-tests-and-build`):** Runs `npm ci`, `npm test`, and `npm run build` in `client/`.
+- Any failing test or build error fails the workflow immediately.
 
 ## Authentication & Security Architecture (Day 7)
 
@@ -251,9 +275,9 @@ React Login/Signup (credentials: 'include')
 ### Running Automated Tests (Backend & Frontend)
 
 ```bash
-npm test              # Runs both server (38 tests) and client (20 tests) Vitest suites
-npm run test:server   # Backend schema, JWT auth, RBAC & API integration tests
-npm run test:client   # Frontend AuthContext, LibraryContext, Axios, BookForm & dashboard tests
+npm test              # Runs both server (41 tests) and client (22 tests) Vitest suites
+npm run test:server   # Backend schema, JWT auth, RBAC, borrowing & API integration tests
+npm run test:client   # Frontend AuthContext, LibraryContext, Borrowing, Axios & UI tests
 ```
 
 ## Context State & Hook Sync Notes (Day 7)

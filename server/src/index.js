@@ -4,6 +4,7 @@ import { connectDB, disconnectDB } from './config/db.js';
 import Book from './models/Book.js';
 import Member from './models/Member.js';
 import User from './models/User.js';
+import BorrowRecord from './models/BorrowRecord.js';
 import logger from './utils/logger.js';
 
 let config;
@@ -53,9 +54,9 @@ const startServer = async () => {
 
   if (connected) {
     try {
-      // Ensure unique and search indexes (isbn, email) are built before serving requests.
-      await Promise.all([Book.init(), Member.init(), User.init()]);
-      logger.info('Book, Member, and User indexes verified.');
+      // Ensure unique and search indexes (isbn, email, membershipId, active borrows) are built before serving requests.
+      await Promise.all([Book.init(), Member.init(), User.init(), BorrowRecord.init()]);
+      logger.info('Book, Member, User, and BorrowRecord indexes verified.');
     } catch (error) {
       logger.error('Failed to verify model indexes', error);
     }

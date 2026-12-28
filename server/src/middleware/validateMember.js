@@ -4,7 +4,8 @@ import { MEMBERSHIP_TYPES } from '../models/Member.js';
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const PHONE_PATTERN = /^\+?[\d\s()-]{7,20}$/;
 const REQUIRED_MEMBER_FIELDS = ['name', 'email'];
-const ALLOWED_MEMBER_FIELDS = ['name', 'email', 'phone', 'membershipType', 'isActive'];
+const MEMBERSHIP_ID_PATTERN = /^[A-Z0-9-]{4,30}$/;
+const ALLOWED_MEMBER_FIELDS = ['name', 'email', 'phone', 'membershipType', 'membershipId', 'isActive'];
 
 const isPlainObject = (value) =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -66,6 +67,24 @@ const validateFieldValue = (field, value, errors) => {
     return normalized;
   }
 
+  if (field === 'membershipId') {
+    if (value === null || value === undefined || value === '') {
+      return undefined;
+    }
+    if (typeof value !== 'string') {
+      errors.push({ field, message: 'Membership ID must be a string.' });
+      return value;
+    }
+    const normalized = value.trim().toUpperCase();
+    if (!MEMBERSHIP_ID_PATTERN.test(normalized)) {
+      errors.push({
+        field,
+        message: 'Membership ID must be 4-30 alphanumeric characters or hyphens.',
+      });
+    }
+    return normalized;
+  }
+
   if (field === 'isActive') {
     if (typeof value !== 'boolean') {
       errors.push({ field, message: 'isActive must be a boolean (true or false).' });
@@ -95,7 +114,7 @@ export const validateCreateMember = (req, res, next) => {
     }
   }
 
-  for (const field of ['phone', 'membershipType', 'isActive']) {
+  for (const field of ['phone', 'membershipType', 'membershipId', 'isActive']) {
     if (req.body[field] !== undefined) {
       const value = validateFieldValue(field, req.body[field], errors);
       if (value !== undefined) {

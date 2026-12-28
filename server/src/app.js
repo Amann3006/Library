@@ -7,6 +7,7 @@ import healthRoutes from './routes/healthRoutes.js';
 import authRoutes from './routes/authRoutes.js';
 import bookRoutes from './routes/bookRoutes.js';
 import memberRoutes from './routes/memberRoutes.js';
+import borrowRoutes from './routes/borrowRoutes.js';
 import notFound from './middleware/notFound.js';
 import errorHandler from './middleware/errorHandler.js';
 import logger from './utils/logger.js';
@@ -56,6 +57,7 @@ app.get('/', (req, res) => {
       auth: '/api/auth',
       books: '/api/books',
       members: '/api/members',
+      borrows: '/api/borrows',
     },
   });
 });
@@ -65,6 +67,7 @@ app.use('/api/health', healthRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/books', bookRoutes);
 app.use('/api/members', memberRoutes);
+app.use('/api/borrows', borrowRoutes);
 
 // 404 handler for undefined routes
 app.use(notFound);
